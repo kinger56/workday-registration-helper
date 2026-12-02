@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Registration Helper for Workday",
   "version": "0.2.0",
-  "description": "When a class in your Workday saved schedule is closed or doesn't register, shows the open sections that still fit your schedule. Reads only pages you open; data stays on your computer.",
+  "description": "Finds open sections that fit your schedule when a Workday class is closed or doesn't register. Your data stays on your computer.",
   "permissions": [
     "storage"
   ],

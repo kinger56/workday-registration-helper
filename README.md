@@ -23,12 +23,19 @@ Registering from a saved schedule usually works, until one class is full. Then y
 - It never queries Workday by itself. It only reads pages you open.
 - It never sends data anywhere. Everything stays in your browser (`chrome.storage.local`), and the **Clear data** button removes it. See the [privacy policy](PRIVACY.md).
 
-## Install (developer mode)
+## Install
 
-1. Download or clone this repository.
-2. In Chrome, go to `chrome://extensions` and turn on **Developer mode**.
-3. Click **Load unpacked** and choose this folder.
-4. Open your school's Workday (any `*.myworkday.com` address). A red **Registration Helper** tab appears on the right edge. Click it to open; drag the closed tab up or down if it covers something.
+The extension isn't in the Chrome Web Store yet, so it installs from GitHub in about two minutes:
+
+1. Go to the [latest release](https://github.com/kinger56/workday-registration-helper/releases/latest) and download `workday-registration-helper-<version>.zip`.
+2. Unzip it. You get a folder containing `manifest.json`.
+3. In Chrome, go to `chrome://extensions` and turn on **Developer mode** (top right).
+4. Click **Load unpacked** and choose the unzipped folder. Keep the folder: Chrome loads the extension from it.
+5. Open your school's Workday (any `*.myworkday.com` address). A red **Registration Helper** tab appears on the right edge of registration pages. Click it to open; drag the closed tab up or down if it covers something.
+
+Chrome may show a reminder about developer-mode extensions; that's normal for extensions installed this way.
+
+**Updating:** download the new release, replace the folder's contents, then click the reload arrow on the extension's card in `chrome://extensions`.
 
 ## How to use it
 
