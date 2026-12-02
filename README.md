@@ -67,10 +67,12 @@ Then visit `http://localhost:8766/dev/demo.html`.
 
 ## Limits
 
-- Seat counts are only as fresh as the last time you opened the page.
-- Built and tested against SCU's Workday layout as of December 2026. If Workday changes its column names, `parse.js` needs updating.
-- Workday's standard *Find Course Sections* report is not supported (it has no seat counts or lecture/lab type); the panel says so and points to the SCU version.
-- It does not know prerequisites or which lab goes with which lecture beyond the course code.
+- **Seat counts are only as fresh as the last time you opened the page.** Anything older than an hour is marked *check again* and ranked below fresh results.
+- **Sections with no meeting time** (online or TBA) can't clash on paper, so they are labelled and ranked below sections with a time.
+- **Lecture/lab pairing rules aren't on the pages it reads.** It pairs any lecture with any lab that fits. If a course requires a specific pair, Workday refuses it when you register; try the next suggestion.
+- **Built against SCU's Workday layout as of December 2026.** If Workday changes its tables, the panel says it couldn't read the page instead of failing silently, and `parse.js` needs updating.
+- Workday's standard *Find Course Sections* report isn't supported (no seat counts or lecture/lab type). The panel points to *SCU Find Course Sections* instead.
+- It does not know prerequisites.
 
 Not affiliated with Santa Clara University or Workday.
 

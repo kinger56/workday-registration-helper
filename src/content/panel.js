@@ -17,6 +17,8 @@
     .panel.collapsed .body { display: none; }
     .panel.collapsed header { border-radius: 11px 0 0 11px; }
     .note.warn { color: #7d4e00; background: #fff8c5; padding: 6px 8px; border-radius: 6px; }
+    .note.small { font-size: 11px; margin-top: 6px; }
+    .warn-text { color: #cf222e; }
     header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #9e1b32;
       color: #fff; border-radius: 11px 11px 0 0; cursor: pointer; user-select: none; }
     header strong { flex: 1; font-size: 13px; }
@@ -85,17 +87,30 @@
       ? h('span', { class: `seats${s.seatsLeft <= 3 ? ' low' : ''}` }, `${s.seatsLeft} seat${s.seatsLeft === 1 ? '' : 's'}`)
       : null;
     const flag = s.status && s.status !== 'Open' ? h('span', { class: 'seats low' }, s.status) : null;
+    const when = SRH.hasNoTime(s)
+      ? h('span', { class: 'warn-text' }, 'No meeting time listed')
+      : SRH.describeMeetings(s);
+    const seen = SRH.isStale(s)
+      ? h('span', { class: 'warn-text' }, `seen ${ago(s.seenAt)}, check again`)
+      : `seen ${ago(s.seenAt)}`;
     return h('div', null,
       h('div', { class: 'line' }, h('code', null, `${s.course}-${s.section}`), h('span', { class: 'meta' }, s.format), seats, flag),
-      h('div', { class: 'meta' }, `${SRH.describeMeetings(s)}${s.instructor ? ' · ' + s.instructor : ''} · seen ${ago(s.seenAt)}`)
+      h('div', { class: 'meta' }, when, s.instructor ? ` · ${s.instructor}` : '', ' · ', seen)
     );
+  }
+
+  function optionSummary(option) {
+    if (option.waitlist) return 'Waitlist only';
+    if (option.noTime) return 'No time conflict on paper, but check when it actually meets';
+    if (option.stale) return 'Fit your schedule when last seen. Reopen the search to confirm seats';
+    return 'Fits your schedule';
   }
 
   function optionBlock(option) {
     const label = option.sections.map((s) => `${s.course}-${s.section}`).join(' + ');
     return h('div', { class: 'option' },
       option.sections.map(sectionLine),
-      h('div', { class: 'line' }, h('span', { class: 'meta' }, option.waitlist ? 'Waitlist only' : 'Fits your schedule'), copyButton(label))
+      h('div', { class: 'line' }, h('span', { class: 'meta' }, optionSummary(option)), copyButton(label))
     );
   }
 
@@ -112,7 +127,13 @@
       : `${r.planSections.filter((s) => s.status && s.status !== 'Open').map((s) => `${s.course}-${s.section} is ${s.status}`).join(', ')}. Backups that fit the rest of this plan:`;
     block.append(h('p', { class: 'note' }, why));
 
-    if (r.options.length) block.append(...r.options.map(optionBlock));
+    if (r.options.length) {
+      block.append(...r.options.map(optionBlock));
+      if (r.options.some((o) => o.sections.length > 1)) {
+        block.append(h('p', { class: 'note small' },
+          'Some courses require a specific lab with each lecture. Workday checks this when you register, so if it refuses a pair, try the next one.'));
+      }
+    }
     else if (!r.seenOtherSections) {
       block.append(h('p', { class: 'note' },
         `I haven't seen other ${r.course} sections yet. Open SCU Find Course Sections for this quarter and search "${r.course}", then come back.`));
@@ -178,6 +199,10 @@
       if (page.unsupported) {
         body.append(h('p', { class: 'note warn' },
           'This version of Find Course Sections does not show seats or lecture/lab. Search Workday for "SCU Find Course Sections" and use that one instead.'));
+      }
+      if (page.unreadable) {
+        body.append(h('p', { class: 'note warn' },
+          "I can see a table on this page but couldn't read any classes from it. Workday may have changed its layout, so my suggestions may be out of date until the extension is updated."));
       }
       if (page.sections.length) {
         body.append(h('p', { class: 'note' }, `Read ${page.sections.length} section${page.sections.length === 1 ? '' : 's'} from this page.`));

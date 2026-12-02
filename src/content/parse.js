@@ -86,7 +86,12 @@
     // counts or lecture/lab type. Only the "SCU Find Course Sections" table has them.
     const unsupported = kind === 'catalog' && sections.length === 0 && !/^SCU /i.test(document.title);
 
-    return { kind, planName: kind === 'plan' ? savedScheduleName() : null, sections, unsupported };
+    // A page we expect to read has table rows, but none became a section: most likely
+    // Workday renamed a column or changed its layout. Say so instead of staying silent.
+    const tableRows = document.querySelectorAll('table tbody tr').length;
+    const unreadable = !unsupported && sections.length === 0 && tableRows > 0;
+
+    return { kind, planName: kind === 'plan' ? savedScheduleName() : null, sections, unsupported, unreadable };
   }
 
   root.SRH = Object.assign(root.SRH || {}, { readPage, leafHeaders, pageKind });

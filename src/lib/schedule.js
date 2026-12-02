@@ -131,7 +131,7 @@
 
   // Every way to pick one section of each needed format (e.g. one Lecture + one Laboratory),
   // keeping only combinations that are not closed and fit around `fixed`.
-  function findCourseOptions({ course, period, formats, known, fixed, limit = 5 }) {
+  function findCourseOptions({ course, period, formats, known, fixed, limit = 5, now = Date.now() }) {
     const candidates = known.filter((s) => s.course === course && s.period === period);
     const byFormat = formats.map((f) => candidates.filter((s) => s.format === f && isUsable(s)));
     if (byFormat.some((list) => list.length === 0)) return [];
@@ -150,14 +150,29 @@
     }
 
     return combos
-      .map((sections) => ({ sections, score: scoreCombo(sections) }))
+      .map((sections) => ({ sections, score: scoreCombo(sections, now) }))
       .sort((a, b) => b.score - a.score)
       .slice(0, limit)
       .map(({ sections }) => ({
         sections: sections.slice().sort((a, b) => formatRank(a.format) - formatRank(b.format)),
         waitlist: sections.some((s) => s.status === 'Waitlist'),
         seatsLeft: minSeats(sections),
+        stale: sections.some((s) => isStale(s, now)),
+        noTime: sections.some(hasNoTime),
       }));
+  }
+
+  // Seats change by the minute during registration, so a count older than an hour
+  // is treated as "check again".
+  const STALE_MS = 60 * 60 * 1000;
+
+  function isStale(section, now = Date.now()) {
+    return typeof section.seenAt === 'number' && now - section.seenAt > STALE_MS;
+  }
+
+  // Online or "TBA" sections have no meeting time, so they can never clash on paper.
+  function hasNoTime(section) {
+    return !section.meetings || section.meetings.length === 0;
   }
 
   // Show the lecture first, then labs and everything else.
@@ -170,11 +185,14 @@
     return known.length ? Math.min(...known) : null;
   }
 
-  // Higher is better: open beats waitlist, more seats beats fewer, no 8 AMs is a small bonus.
-  function scoreCombo(sections) {
+  // Higher is better: open beats waitlist, fresh seat counts beat old ones, a listed
+  // meeting time beats none, more seats beats fewer, and no 8 AMs is a small bonus.
+  function scoreCombo(sections, now = Date.now()) {
     let score = 0;
     if (sections.every((s) => s.status === 'Open')) score += 1000;
     if (sections.some((s) => s.status === 'Waitlist')) score -= 500;
+    if (sections.some((s) => isStale(s, now))) score -= 200;
+    if (sections.some(hasNoTime)) score -= 100;
     const seats = minSeats(sections);
     score += seats == null ? 5 : Math.min(seats, 50);
     const earliest = Math.min(...sections.flatMap((s) => s.meetings.map((m) => m.start)), 24 * 60);
@@ -192,7 +210,7 @@
   }
 
   // Other courses that share a Course Tag (for example a Core requirement) and fit.
-  function findTagAlternatives({ course, period, known, fixed, exclude, limit = 5 }) {
+  function findTagAlternatives({ course, period, known, fixed, exclude, limit = 5, now = Date.now() }) {
     const tags = new Set(known.filter((s) => s.course === course && s.tags).flatMap((s) => s.tags));
     if (!tags.size) return [];
     const others = groupByCourse(
@@ -201,7 +219,7 @@
     const results = [];
     for (const [other, sections] of others) {
       const formats = [...new Set(sections.map((s) => s.format))];
-      const [best] = findCourseOptions({ course: other, period, formats, known, fixed, limit: 1 });
+      const [best] = findCourseOptions({ course: other, period, formats, known, fixed, limit: 1, now });
       if (best) {
         const shared = (sections[0].tags || []).filter((t) => tags.has(t));
         results.push({ course: other, title: sections[0].title, sharedTags: shared, option: best });
@@ -210,11 +228,6 @@
     return results.slice(0, limit);
   }
 
-  // The main question: for each course in the plan, is it fine, at risk, or missing,
-  // and if it is not fine, what else fits?
-  //   plan:       sections in the saved schedule being checked
-  //   registered: sections from View My Courses for the same period, or null if not seen yet
-  //   known:      every section the extension has seen (latest copy of each)
   // Has the student registered from this plan yet? Being registered for one class
   // early (for example a lab added before the window opens) does not count: at
   // least half of the plan's courses must be registered.
@@ -228,7 +241,13 @@
     return done > 0 && done * 2 >= planCourses.length;
   }
 
-  function analyzePlan({ plan, registered, known }) {
+  // The main question: for each course in the plan, is it fine, at risk, or missing,
+  // and if it is not fine, what else fits?
+  //   plan:       sections in the saved schedule being checked
+  //   registered: sections from View My Courses for the same period, or null if not seen yet
+  //   known:      every section the extension has seen (latest copy of each)
+  //   now:        the current time in ms, so tests can control what counts as stale
+  function analyzePlan({ plan, registered, known, now = Date.now() }) {
     const period = plan.length ? plan[0].period : null;
     const latest = new Map(known.map((s) => [s.id, s]));
     const current = (s) => ({ ...s, ...(latest.get(s.id) || {}) });
@@ -266,8 +285,8 @@
       }
 
       const formats = [...new Set(sections.map((s) => s.format))];
-      const options = findCourseOptions({ course, period, formats, known, fixed });
-      const tagOptions = findTagAlternatives({ course, period, known, fixed, exclude });
+      const options = findCourseOptions({ course, period, formats, known, fixed, now });
+      const tagOptions = findTagAlternatives({ course, period, known, fixed, exclude, now });
       const seenOtherSections = known.some(
         (s) => s.course === course && s.period === period && !sections.some((p) => p.id === s.id)
       );
@@ -312,6 +331,8 @@
     findTagAlternatives,
     analyzePlan,
     registrationDone,
+    isStale,
+    hasNoTime,
     mergeSection,
     describeMeetings,
   };

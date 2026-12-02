@@ -188,3 +188,24 @@ test('registration counts as done once at least half the plan is registered', ()
   assert.equal(S.registrationDone([open('AA 1-1'), open('BB 1-1'), open('CC 1-1'), open('DD 1-1')], [reg('AA 1-1')]), false);
   assert.equal(S.registrationDone([open('AA 1-1'), open('BB 1-1'), open('CC 1-1'), open('DD 1-1')], [reg('AA 1-1'), reg('BB 1-1')]), true);
 });
+
+test('ranks fresh seat counts above old ones and flags the old ones', () => {
+  const now = Date.UTC(2030, 0, 2, 12);
+  const plan = section('AAA 1-1', { status: 'Closed', when: 'M | 9:00 AM - 10:00 AM' });
+  const old = { ...section('AAA 1-2', { when: 'T | 9:00 AM - 10:00 AM', seats: 20 }), seenAt: now - 3 * 60 * 60 * 1000 };
+  const fresh = { ...section('AAA 1-3', { when: 'W | 9:00 AM - 10:00 AM', seats: 2 }), seenAt: now - 5 * 60 * 1000 };
+  const [r] = S.analyzePlan({ plan: [plan], registered: null, known: [plan, old, fresh], now });
+  assert.deepEqual(r.options.map((o) => o.sections[0].section), ['3', '2'], 'fresh first even with fewer seats');
+  assert.equal(r.options[0].stale, false);
+  assert.equal(r.options[1].stale, true);
+});
+
+test('ranks sections with no meeting time below ones that have a time', () => {
+  const plan = section('AAA 1-1', { status: 'Closed', when: 'M | 9:00 AM - 10:00 AM' });
+  const online = section('AAA 1-80', { when: '', seats: 40 });
+  const timed = section('AAA 1-2', { when: 'T | 9:00 AM - 10:00 AM', seats: 3 });
+  assert.equal(S.hasNoTime(online), true);
+  const [r] = S.analyzePlan({ plan: [plan], registered: null, known: [plan, online, timed] });
+  assert.deepEqual(r.options.map((o) => o.sections[0].section), ['2', '80']);
+  assert.equal(r.options[1].noTime, true);
+});
