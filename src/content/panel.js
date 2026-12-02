@@ -1,0 +1,181 @@
+// The floating panel in the corner of Workday. It lives in a shadow root so
+// Workday's styles and ours never mix. All text is set with textContent.
+(function (root) {
+  'use strict';
+  const SRH = root.SRH;
+
+  const CSS = `
+    :host { all: initial; }
+    .panel { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; width: 360px;
+      max-height: 70vh; display: flex; flex-direction: column; background: #fff; color: #1f2328;
+      border: 1px solid #d0d7de; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.18);
+      font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .panel.collapsed { width: auto; }
+    .panel.collapsed .body { display: none; }
+    header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #9e1b32;
+      color: #fff; border-radius: 11px 11px 0 0; cursor: pointer; user-select: none; }
+    .panel.collapsed header { border-radius: 11px; }
+    header strong { flex: 1; font-size: 13px; }
+    header .badge { background: #fff; color: #9e1b32; border-radius: 10px; padding: 0 7px; font-weight: 700; font-size: 12px; }
+    .body { overflow-y: auto; padding: 10px 12px 12px; }
+    .note { color: #57606a; font-size: 12px; margin: 0 0 8px; }
+    select { width: 100%; margin: 0 0 10px; padding: 4px; font: inherit; }
+    .course { border: 1px solid #d0d7de; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+    .course h3 { margin: 0 0 4px; font-size: 13px; display: flex; gap: 6px; align-items: baseline; }
+    .course h3 .code { white-space: nowrap; flex-shrink: 0; }
+    .course h3 span.title { font-weight: 400; color: #57606a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .state { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+    .missing .state { background: #ffebe9; color: #cf222e; }
+    .at-risk .state { background: #fff8c5; color: #7d4e00; }
+    .ok .state, .registered .state { background: #dafbe1; color: #116329; }
+    .option { border-top: 1px dashed #d0d7de; padding: 6px 0 2px; }
+    .option:first-of-type { border-top: 0; }
+    .line { display: flex; gap: 6px; align-items: baseline; }
+    .line code { font: 600 12px ui-monospace, Menlo, monospace; }
+    .meta { color: #57606a; font-size: 12px; }
+    .seats { font-size: 11px; color: #116329; }
+    .seats.low { color: #cf222e; }
+    button { font: inherit; font-size: 11px; border: 1px solid #d0d7de; background: #f6f8fa; border-radius: 6px;
+      padding: 1px 6px; cursor: pointer; }
+    button:hover { background: #eaeef2; }
+    h4 { margin: 8px 0 2px; font-size: 12px; color: #57606a; }
+    footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px;
+      color: #57606a; font-size: 11px; }
+  `;
+
+  function h(tag, attrs, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v);
+    }
+    for (const c of children.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : String(c));
+    return el;
+  }
+
+  function ago(ms) {
+    if (!ms) return 'not seen yet';
+    const mins = Math.round((Date.now() - ms) / 60000);
+    if (mins < 1) return 'just now';
+    if (mins < 60) return `${mins} min ago`;
+    const hours = Math.round(mins / 60);
+    if (hours < 48) return `${hours} h ago`;
+    return `${Math.round(hours / 24)} days ago`;
+  }
+
+  function copyButton(text) {
+    return h('button', {
+      title: 'Copy to search for it in Workday',
+      onclick: async (e) => {
+        e.stopPropagation();
+        await navigator.clipboard.writeText(text);
+        e.target.textContent = 'Copied';
+        setTimeout(() => (e.target.textContent = 'Copy'), 1200);
+      },
+    }, 'Copy');
+  }
+
+  function sectionLine(s) {
+    const seats = typeof s.seatsLeft === 'number' && s.status !== 'Waitlist'
+      ? h('span', { class: `seats${s.seatsLeft <= 3 ? ' low' : ''}` }, `${s.seatsLeft} seat${s.seatsLeft === 1 ? '' : 's'}`)
+      : null;
+    const flag = s.status && s.status !== 'Open' ? h('span', { class: 'seats low' }, s.status) : null;
+    return h('div', null,
+      h('div', { class: 'line' }, h('code', null, `${s.course}-${s.section}`), h('span', { class: 'meta' }, s.format), seats, flag),
+      h('div', { class: 'meta' }, `${SRH.describeMeetings(s)}${s.instructor ? ' · ' + s.instructor : ''} · seen ${ago(s.seenAt)}`)
+    );
+  }
+
+  function optionBlock(option) {
+    const label = option.sections.map((s) => `${s.course}-${s.section}`).join(' + ');
+    return h('div', { class: 'option' },
+      option.sections.map(sectionLine),
+      h('div', { class: 'line' }, h('span', { class: 'meta' }, option.waitlist ? 'Waitlist only' : 'Fits your schedule'), copyButton(label))
+    );
+  }
+
+  const STATE_LABEL = { missing: 'Missing', 'at-risk': 'At risk', ok: 'Open', registered: 'Registered' };
+
+  function courseBlock(r) {
+    const block = h('div', { class: `course ${r.state}` },
+      h('h3', null, h('span', { class: 'state' }, STATE_LABEL[r.state]), h('span', { class: 'code' }, r.course), h('span', { class: 'title' }, r.title))
+    );
+    if (r.state === 'ok' || r.state === 'registered') return block;
+
+    const why = r.state === 'missing'
+      ? 'Not in your registered classes. Backups that fit around what you got:'
+      : `${r.planSections.filter((s) => s.status && s.status !== 'Open').map((s) => `${s.course}-${s.section} is ${s.status}`).join(', ')}. Backups that fit the rest of this plan:`;
+    block.append(h('p', { class: 'note' }, why));
+
+    if (r.options.length) block.append(...r.options.map(optionBlock));
+    else if (!r.seenOtherSections) {
+      block.append(h('p', { class: 'note' },
+        `I haven't seen other ${r.course} sections yet. Open SCU Find Course Sections for this quarter and search "${r.course}", then come back.`));
+    } else block.append(h('p', { class: 'note' }, `No open ${r.course} section fits. Check the waitlist or ask the department.`));
+
+    if (r.tagOptions && r.tagOptions.length) {
+      block.append(h('h4', null, 'Other courses with the same requirement tag'));
+      for (const t of r.tagOptions) {
+        block.append(h('div', { class: 'meta' }, `${t.course} – ${t.title} (${t.sharedTags.join(', ')})`), optionBlock(t.option));
+      }
+    }
+    return block;
+  }
+
+  function create({ onSelectPlan, onClear }) {
+    const host = document.createElement('srh-panel');
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.append(h('style', null, CSS));
+    const panel = h('div', { class: 'panel collapsed' });
+    const badge = h('span', { class: 'badge', hidden: '' });
+    const body = h('div', { class: 'body' });
+    panel.append(
+      h('header', { onclick: () => panel.classList.toggle('collapsed') }, h('strong', null, 'Registration Helper'), badge),
+      body
+    );
+    shadow.append(panel);
+    document.documentElement.append(host);
+
+    function render({ state, page, results }) {
+      body.replaceChildren();
+      const plans = Object.entries(state.plans).sort((a, b) => b[1].seenAt - a[1].seenAt);
+      const problems = results ? results.filter((r) => r.state === 'missing' || r.state === 'at-risk').length : 0;
+      badge.textContent = problems;
+      badge.hidden = problems === 0;
+
+      if (page.sections.length) {
+        body.append(h('p', { class: 'note' }, `Read ${page.sections.length} section${page.sections.length === 1 ? '' : 's'} from this page.`));
+      }
+
+      if (!plans.length) {
+        body.append(h('p', { class: 'note' },
+          'Open one of your saved schedules (View My Saved Schedules → click its name) and I will check it.'));
+      } else {
+        const select = h('select', { onchange: (e) => onSelectPlan(e.target.value) },
+          plans.map(([key, p]) => {
+            const opt = h('option', { value: key }, `${p.name} (${p.period})`);
+            if (key === state.activePlan) opt.selected = true;
+            return opt;
+          })
+        );
+        body.append(select);
+        const plan = state.plans[state.activePlan];
+        const reg = plan && state.registered[plan.period];
+        body.append(h('p', { class: 'note' }, reg
+          ? `Compared with your registered classes (seen ${ago(reg.seenAt)}).`
+          : 'Not registered yet for this quarter, as far as I know. After registering, open View My Courses and I will look for anything missing.'));
+        if (results && results.length) body.append(...results.map(courseBlock));
+      }
+
+      body.append(h('footer', null,
+        h('span', null, 'Only reads pages you open. You register yourself.'),
+        h('button', { onclick: onClear }, 'Clear data')
+      ));
+    }
+
+    return { host, render, expand: () => panel.classList.remove('collapsed') };
+  }
+
+  root.SRH = Object.assign(root.SRH || {}, { panel: { create } });
+})(globalThis);

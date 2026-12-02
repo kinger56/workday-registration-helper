@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "SCU Registration Helper",
+  "version": "0.1.0",
+  "description": "When a class in your Workday saved schedule is closed or didn't register, shows the open sections that still fit your schedule.",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://www.myworkday.com/scu/*"],
+      "js": [
+        "src/lib/schedule.js",
+        "src/content/parse.js",
+        "src/content/store.js",
+        "src/content/panel.js",
+        "src/content/main.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

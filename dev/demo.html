@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- The title is how the extension knows which Workday page it is on. -->
+  <title>View Student Registration Saved Schedule - Workday</title>
+  <style>
+    body { font: 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 24px; color: #333; background: #f6f7f8; }
+    .demo { background: #fff3cd; border: 1px solid #e0c068; padding: 8px 12px; border-radius: 6px; margin-bottom: 16px; }
+    table { border-collapse: collapse; background: #fff; font-size: 13px; }
+    th, td { border: 1px solid #ddd; padding: 6px 8px; text-align: left; vertical-align: top; }
+    th { background: #eef1f4; }
+  </style>
+</head>
+<body>
+  <p class="demo">Demo page shaped like a Workday saved schedule (made-up data). The panel in the corner is the extension.</p>
+  <h2>View Student Registration Saved Schedule</h2>
+  <div>Academic Period</div>
+  <div>Winter 2030 Quarter</div>
+  <div>Saved Schedule Name</div>
+  <div>Plan A</div>
+  <table>
+    <thead>
+      <tr><th rowspan="2">Course</th><th rowspan="2">Grading Basis</th><th rowspan="2">Units</th><th colspan="7">Sections</th></tr>
+      <tr><th>Section</th><th>Section Status</th><th>Instructional Format</th><th>Instructor</th><th>Start Date</th><th>End Date</th><th>Meeting Patterns</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>PHYS 31 - Physics for Scientists and Engineers I</td><td>Graded</td><td>5</td><td>PHYS 31-18 - Physics for Scientists and Engineers I</td><td>Closed</td><td>Laboratory</td><td>Staff</td><td>01/07/2030</td><td>03/22/2030</td><td>Th | 3:30 PM - 5:30 PM | RM 2319 SCDI</td></tr>
+      <tr><td></td><td></td><td></td><td>PHYS 31-2 - Physics for Scientists and Engineers I</td><td>Closed</td><td>Lecture</td><td>Staff</td><td>01/07/2030</td><td>03/22/2030</td><td>M W F | 10:30 AM - 11:35 AM | RM 1308 SCDI</td></tr>
+      <tr><td>MATH 13 - Calculus and Analytic Geometry III</td><td>Graded</td><td>4</td><td>MATH 13-5 - Calculus and Analytic Geometry III</td><td>Open</td><td>Lecture</td><td>Staff</td><td>01/07/2030</td><td>03/22/2030</td><td>M W F | 2:15 PM - 3:20 PM | Rm 206 O'Connor Hall</td></tr>
+      <tr><td>CSEN 11 - Advanced Programming</td><td>Graded</td><td>4</td><td>CSEN 11-2 - Advanced Programming</td><td>Open</td><td>Lecture</td><td>Staff</td><td>01/07/2030</td><td>03/22/2030</td><td>M W F | 11:45 AM - 12:50 PM | RM 1301 SCDI</td></tr>
+      <tr><td>CSEN 11L - Advanced Programming Laboratory</td><td>Graded</td><td>1</td><td>CSEN 11L-2 - Advanced Programming Laboratory</td><td>Open</td><td>Laboratory</td><td>Staff</td><td>01/07/2030</td><td>03/22/2030</td><td>M | 5:30 PM - 8:15 PM | Rm 203 Heafey Hall</td></tr>
+    </tbody>
+  </table>
+
+  <script src="fake-chrome.js"></script>
+  <script src="../src/lib/schedule.js"></script>
+  <script src="demo-data.js"></script>
+  <script src="../src/content/parse.js"></script>
+  <script src="../src/content/store.js"></script>
+  <script src="../src/content/panel.js"></script>
+  <script src="../src/content/main.js"></script>
+</body>
+</html>
