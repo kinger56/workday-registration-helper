@@ -21,7 +21,7 @@ Registering from a saved schedule usually works, until one class is full. Then y
 
 - It never clicks Register or changes anything in Workday. You add the class yourself.
 - It never queries Workday by itself. It only reads pages you open.
-- It never sends data anywhere. Everything stays in your browser (`chrome.storage.local`), and the **Clear data** button removes it.
+- It never sends data anywhere. Everything stays in your browser (`chrome.storage.local`), and the **Clear data** button removes it. See the [privacy policy](PRIVACY.md).
 
 ## Install (developer mode)
 
