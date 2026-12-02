@@ -28,12 +28,12 @@ Registering from a saved schedule usually works, until one class is full. Then y
 1. Download or clone this repository.
 2. In Chrome, go to `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and choose this folder.
-4. Open Workday (`myworkday.com/scu`). A red **Registration Helper** tab appears in the bottom-right corner.
+4. Open Workday (`myworkday.com/scu`). A red **Registration Helper** tab appears on the right edge. Click it to open; drag the closed tab up or down if it covers something.
 
 ## How to use it
 
 1. **View My Saved Schedules** → click a schedule's name. The helper reads it.
-2. For any class marked *At risk*, open **SCU Find Course Sections**, choose the quarter, and search the course (for example `PHYS 31`). The helper remembers every section shown, with its seats.
+2. For any class marked *At risk*, open **SCU Find Course Sections** (not the plain "Find Course Sections", which hides seats and lecture/lab), choose the quarter, and search the course (for example `PHYS 31`). The helper remembers every section shown, with its seats.
 3. Go back to the saved schedule to see the backups.
 4. After registering, open **View My Courses**. Anything missing is marked *Missing*, with backups that fit.
 
@@ -69,6 +69,7 @@ Then visit `http://localhost:8766/dev/demo.html`.
 
 - Seat counts are only as fresh as the last time you opened the page.
 - Built and tested against SCU's Workday layout as of December 2026. If Workday changes its column names, `parse.js` needs updating.
+- Workday's standard *Find Course Sections* report is not supported (it has no seat counts or lecture/lab type); the panel says so and points to the SCU version.
 - It does not know prerequisites or which lab goes with which lecture beyond the course code.
 
 Not affiliated with Santa Clara University or Workday.

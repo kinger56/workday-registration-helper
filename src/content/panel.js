@@ -6,15 +6,19 @@
 
   const CSS = `
     :host { all: initial; }
-    .panel { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; width: 360px;
-      max-height: 70vh; display: flex; flex-direction: column; background: #fff; color: #1f2328;
+    /* Open: below Workday's top bar. Closed: a small tab on the right edge, halfway down,
+       so it never covers the OK / Cancel buttons at the bottom of Workday's forms. */
+    .panel { position: fixed; right: 16px; top: 72px; z-index: 2147483000; width: 360px;
+      max-height: calc(100vh - 96px); display: flex; flex-direction: column; background: #fff; color: #1f2328;
       border: 1px solid #d0d7de; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.18);
       font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    .panel.collapsed { width: auto; }
+    .panel.collapsed { width: auto; right: 0; top: var(--tab-top, 45%); border-right: 0; border-radius: 12px 0 0 12px; }
+    .panel.collapsed header { cursor: grab; touch-action: none; }
     .panel.collapsed .body { display: none; }
+    .panel.collapsed header { border-radius: 11px 0 0 11px; }
+    .note.warn { color: #7d4e00; background: #fff8c5; padding: 6px 8px; border-radius: 6px; }
     header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #9e1b32;
       color: #fff; border-radius: 11px 11px 0 0; cursor: pointer; user-select: none; }
-    .panel.collapsed header { border-radius: 11px; }
     header strong { flex: 1; font-size: 13px; }
     header .badge { background: #fff; color: #9e1b32; border-radius: 10px; padding: 0 7px; font-weight: 700; font-size: 12px; }
     .body { overflow-y: auto; padding: 10px 12px 12px; }
@@ -112,7 +116,11 @@
     else if (!r.seenOtherSections) {
       block.append(h('p', { class: 'note' },
         `I haven't seen other ${r.course} sections yet. Open SCU Find Course Sections for this quarter and search "${r.course}", then come back.`));
-    } else block.append(h('p', { class: 'note' }, `No open ${r.course} section fits. Check the waitlist or ask the department.`));
+    } else if (r.fullFormats && r.fullFormats.length) {
+      const which = r.fullFormats.map((f) => f.toLowerCase()).join(' and ');
+      block.append(h('p', { class: 'note' },
+        `Every ${r.course} ${which} section is closed right now. Join a waitlist or ask the department about adding you${r.tagOptions && r.tagOptions.length ? ', or pick a course below' : ''}.`));
+    } else block.append(h('p', { class: 'note' }, `The open ${r.course} sections all clash with your other classes.`));
 
     if (r.tagOptions && r.tagOptions.length) {
       block.append(h('h4', null, 'Other courses with the same requirement tag'));
@@ -130,12 +138,35 @@
     const panel = h('div', { class: 'panel collapsed' });
     const badge = h('span', { class: 'badge', hidden: '' });
     const body = h('div', { class: 'body' });
-    panel.append(
-      h('header', { onclick: () => panel.classList.toggle('collapsed') }, h('strong', null, 'Registration Helper'), badge),
-      body
-    );
+    const header = h('header', { title: 'Click to open or close. Drag the closed tab up or down to move it.' },
+      h('strong', null, 'Registration Helper'), badge);
+    panel.append(header, body);
     shadow.append(panel);
     document.documentElement.append(host);
+
+    // Click toggles the panel. When closed, dragging moves the tab up or down the
+    // right edge (in case it covers something), and the spot is remembered.
+    const UI_KEY = 'srh:ui';
+    const placeTab = (top) => panel.style.setProperty('--tab-top', `${top}px`);
+    chrome.storage.local.get(UI_KEY).then((d) => d[UI_KEY] && placeTab(d[UI_KEY].top));
+    let drag = null;
+    header.addEventListener('pointerdown', (e) => {
+      drag = { y: e.clientY, top: panel.getBoundingClientRect().top, moved: false };
+      header.setPointerCapture(e.pointerId);
+    });
+    header.addEventListener('pointermove', (e) => {
+      if (!drag || !panel.classList.contains('collapsed')) return;
+      const dy = e.clientY - drag.y;
+      if (Math.abs(dy) > 4) drag.moved = true;
+      if (drag.moved) placeTab(Math.min(Math.max(8, drag.top + dy), window.innerHeight - 48));
+    });
+    header.addEventListener('pointerup', () => {
+      if (!drag) return;
+      const { moved } = drag;
+      drag = null;
+      if (moved) chrome.storage.local.set({ [UI_KEY]: { top: parseInt(panel.style.getPropertyValue('--tab-top'), 10) } });
+      else panel.classList.toggle('collapsed');
+    });
 
     function render({ state, page, results }) {
       body.replaceChildren();
@@ -144,6 +175,10 @@
       badge.textContent = problems;
       badge.hidden = problems === 0;
 
+      if (page.unsupported) {
+        body.append(h('p', { class: 'note warn' },
+          'This version of Find Course Sections does not show seats or lecture/lab. Search Workday for "SCU Find Course Sections" and use that one instead.'));
+      }
       if (page.sections.length) {
         body.append(h('p', { class: 'note' }, `Read ${page.sections.length} section${page.sections.length === 1 ? '' : 's'} from this page.`));
       }

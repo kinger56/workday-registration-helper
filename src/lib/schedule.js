@@ -256,7 +256,11 @@
       const seenOtherSections = known.some(
         (s) => s.course === course && s.period === period && !sections.some((p) => p.id === s.id)
       );
-      results.push({ ...base, state, options, tagOptions, seenOtherSections });
+      // Formats where every section seen is closed, e.g. ["Lecture"]: the reason nothing fits.
+      const fullFormats = seenOtherSections
+        ? formats.filter((f) => !known.some((s) => s.course === course && s.period === period && s.format === f && isUsable(s)))
+        : [];
+      results.push({ ...base, state, options, tagOptions, seenOtherSections, fullFormats });
     }
 
     const order = { missing: 0, 'at-risk': 1, ok: 2, registered: 3 };

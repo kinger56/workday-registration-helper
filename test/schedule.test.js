@@ -140,3 +140,16 @@ test('newer page data updates a section without erasing fields that page lacked'
   assert.equal(merged.status, 'Open');
   assert.equal(merged.registration, 'Registered');
 });
+
+test('explains when every section of a needed format is closed', () => {
+  const lec = section('LAB 30-1', { status: 'Closed', when: 'M W F | 9:00 AM - 10:00 AM' });
+  const lab = section('LAB 30-9', { format: 'Laboratory', status: 'Closed', when: 'T | 1:00 PM - 3:00 PM' });
+  const known = [
+    lec, lab,
+    section('LAB 30-2', { status: 'Closed', when: 'M W F | 11:00 AM - 12:00 PM' }),
+    section('LAB 30-10', { format: 'Laboratory', when: 'T | 3:30 PM - 5:30 PM', seats: 1 }),
+  ];
+  const [r] = S.analyzePlan({ plan: [lec, lab], registered: null, known });
+  assert.equal(r.options.length, 0);
+  assert.deepEqual(r.fullFormats, ['Lecture']);
+});

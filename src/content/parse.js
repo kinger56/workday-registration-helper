@@ -82,7 +82,11 @@
       }
     }
 
-    return { kind, planName: kind === 'plan' ? savedScheduleName() : null, sections };
+    // Workday's standard "Find Course Sections" report shows cards with no seat
+    // counts or lecture/lab type. Only the "SCU Find Course Sections" table has them.
+    const unsupported = kind === 'catalog' && sections.length === 0 && !/^SCU /i.test(document.title);
+
+    return { kind, planName: kind === 'plan' ? savedScheduleName() : null, sections, unsupported };
   }
 
   root.SRH = Object.assign(root.SRH || {}, { readPage, leafHeaders, pageKind });
