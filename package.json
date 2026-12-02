@@ -1,5 +1,5 @@
 {
-  "name": "scu-registration-helper",
+  "name": "workday-registration-helper",
   "version": "0.1.0",
   "private": true,
   "description": "Chrome extension: finds open sections that fit your schedule when a Workday class is closed or didn't register.",
