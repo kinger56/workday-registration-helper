@@ -197,9 +197,18 @@
         body.append(select);
         const plan = state.plans[state.activePlan];
         const reg = plan && state.registered[plan.period];
-        body.append(h('p', { class: 'note' }, reg
-          ? `Compared with your registered classes (seen ${ago(reg.seenAt)}).`
-          : 'Not registered yet for this quarter, as far as I know. After registering, open View My Courses and I will look for anything missing.'));
+        const planSections = plan ? plan.sectionIds.map((id) => state.sections[id]).filter(Boolean) : [];
+        const regSections = reg ? reg.sectionIds.map((id) => state.sections[id]).filter(Boolean) : [];
+        const regCount = new Set(regSections.filter((s) => s.registration === 'Registered').map((s) => s.course)).size;
+        let modeNote;
+        if (reg && SRH.registrationDone(planSections, regSections)) {
+          modeNote = `Compared with your registered classes (seen ${ago(reg.seenAt)}).`;
+        } else if (regCount) {
+          modeNote = `You're registered for ${regCount} class${regCount === 1 ? '' : 'es'} this quarter but haven't registered from this plan yet, so I'm checking it as a plan. Classes you already have count as busy times.`;
+        } else {
+          modeNote = 'Not registered yet for this quarter, as far as I know. After registering, open View My Courses and I will look for anything missing.';
+        }
+        body.append(h('p', { class: 'note' }, modeNote));
         if (results && results.length) body.append(...results.map(courseBlock));
       }
 

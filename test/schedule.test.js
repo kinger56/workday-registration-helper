@@ -153,3 +153,38 @@ test('explains when every section of a needed format is closed', () => {
   assert.equal(r.options.length, 0);
   assert.deepEqual(r.fullFormats, ['Lecture']);
 });
+
+// Bug fix: one class registered early (like a Spring lab) must not make
+// every other class in the plan show as "missing" before the window opens.
+test('one early registration does not mark the rest of the plan missing', () => {
+  const early = section('ENG 1L-2', { format: 'Laboratory', when: 'W | 2:15 PM - 5:00 PM', registration: 'Registered' });
+  const a = section('AAA 1-1', { when: 'M W F | 9:00 AM - 10:00 AM' });
+  const b = section('BBB 2-1', { status: 'Closed', when: 'T Th | 10:00 AM - 11:40 AM' });
+  const c = section('CCC 3-1', { when: 'M W F | 1:00 PM - 2:05 PM' });
+  const known = [
+    early, a, b, c,
+    section('BBB 2-2', { when: 'W | 2:30 PM - 4:30 PM' }), // clashes with the early lab
+    section('BBB 2-3', { when: 'T Th | 2:00 PM - 3:40 PM' }), // fits
+  ];
+
+  // Plan without the early class: 0 of 3 registered.
+  const results = S.analyzePlan({ plan: [a, b, c], registered: [early], known });
+  assert.equal(results.find((r) => r.course === 'AAA 1').state, 'ok');
+  assert.equal(results.find((r) => r.course === 'CCC 3').state, 'ok');
+  const bbb = results.find((r) => r.course === 'BBB 2');
+  assert.equal(bbb.state, 'at-risk');
+  assert.deepEqual(bbb.options.map((o) => o.sections[0].section), ['3'], 'the early lab counts as a busy time');
+
+  // Plan that includes the early class: 1 of 4 registered, still not "done".
+  const withEarly = S.analyzePlan({ plan: [early, a, b, c], registered: [early], known });
+  assert.equal(withEarly.find((r) => r.course === 'ENG 1L').state, 'registered');
+  assert.ok(!withEarly.some((r) => r.state === 'missing'));
+});
+
+test('registration counts as done once at least half the plan is registered', () => {
+  const reg = (id) => section(id, { when: 'M | 9:00 AM - 10:00 AM', registration: 'Registered' });
+  const open = (id) => section(id, { when: 'T | 9:00 AM - 10:00 AM' });
+  assert.equal(S.registrationDone([open('AA 1-1'), open('BB 1-1')], []), false);
+  assert.equal(S.registrationDone([open('AA 1-1'), open('BB 1-1'), open('CC 1-1'), open('DD 1-1')], [reg('AA 1-1')]), false);
+  assert.equal(S.registrationDone([open('AA 1-1'), open('BB 1-1'), open('CC 1-1'), open('DD 1-1')], [reg('AA 1-1'), reg('BB 1-1')]), true);
+});

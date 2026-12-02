@@ -215,14 +215,29 @@
   //   plan:       sections in the saved schedule being checked
   //   registered: sections from View My Courses for the same period, or null if not seen yet
   //   known:      every section the extension has seen (latest copy of each)
+  // Has the student registered from this plan yet? Being registered for one class
+  // early (for example a lab added before the window opens) does not count: at
+  // least half of the plan's courses must be registered.
+  function registrationDone(plan, registered) {
+    const registeredCourses = new Set(
+      (registered || []).filter((s) => s.registration === 'Registered').map((s) => s.course)
+    );
+    const planCourses = [...new Set(plan.map((s) => s.course))];
+    if (!planCourses.length) return false;
+    const done = planCourses.filter((c) => registeredCourses.has(c)).length;
+    return done > 0 && done * 2 >= planCourses.length;
+  }
+
   function analyzePlan({ plan, registered, known }) {
     const period = plan.length ? plan[0].period : null;
     const latest = new Map(known.map((s) => [s.id, s]));
     const current = (s) => ({ ...s, ...(latest.get(s.id) || {}) });
     const registeredNow = (registered || []).filter((s) => s.registration === 'Registered').map(current);
     const registeredCourses = new Set(registeredNow.map((s) => s.course));
-    const afterRegistration = registeredNow.length > 0;
+    const afterRegistration = registrationDone(plan, registered);
     const planCourses = groupByCourse(plan.map(current));
+    // Classes already registered but not in this plan still take up time.
+    const registeredElsewhere = registeredNow.filter((s) => !planCourses.has(s.course));
     const exclude = new Set([...planCourses.keys(), ...registeredCourses]);
 
     const results = [];
@@ -242,7 +257,7 @@
       } else {
         const problem = sections.some((s) => s.status === 'Closed' || s.status === 'Waitlist');
         state = problem ? 'at-risk' : 'ok';
-        fixed = plan.map(current).filter((s) => s.course !== course);
+        fixed = plan.map(current).filter((s) => s.course !== course).concat(registeredElsewhere);
       }
 
       if (state === 'ok') {
@@ -296,6 +311,7 @@
     findCourseOptions,
     findTagAlternatives,
     analyzePlan,
+    registrationDone,
     mergeSection,
     describeMeetings,
   };
