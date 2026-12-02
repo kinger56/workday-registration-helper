@@ -3,47 +3,54 @@
 (function (root) {
   'use strict';
   const SRH = root.SRH;
-  const PERIOD = /^(Fall|Winter|Spring|Summer) \d{4} Quarter$/;
 
   function headerText(th) {
     return (th.innerText || th.textContent || '').split('\n')[0].trim();
   }
 
   // Workday uses one or two header rows. With two, a group header such as
-  // "Sections" (colspan 7) sits above its own column names.
+  // "Sections" (colspan 7) sits above its own column names, and the columns
+  // outside the group (Course, Units...) describe the whole course.
+  // Returns [{ name, courseLevel }] in column order.
   function leafHeaders(table) {
     const rows = [...table.querySelectorAll('thead tr')];
     if (!rows.length) return [];
-    if (rows.length === 1) return [...rows[0].children].map(headerText);
+    if (rows.length === 1) return [...rows[0].children].map((th) => ({ name: headerText(th), courseLevel: false }));
     const second = [...rows[1].children].map(headerText);
     const out = [];
     let k = 0;
     for (const th of rows[0].children) {
-      if (th.colSpan > 1) for (let i = 0; i < th.colSpan; i++) out.push(second[k++] || '');
-      else out.push(headerText(th));
+      if (th.colSpan > 1) for (let i = 0; i < th.colSpan; i++) out.push({ name: second[k++] || '', courseLevel: false });
+      else out.push({ name: headerText(th), courseLevel: true });
     }
     return out;
   }
 
-  // The period label ("Winter 2027 Quarter") that comes before this table on the page.
+  // The term ("Winter 2027 Quarter", "Fall 2026 Semester"...) that this table belongs to.
+  // A value labelled "Academic Period" wins, because other text on the page can look
+  // like a term too. For example, a saved schedule named "Winter 2027 quarter".
+  // Otherwise use the last term heading before the table (View My Courses has one per term).
   function periodBefore(table) {
-    let found = null;
+    let heading = null;
+    let labelled = null;
+    let afterLabel = false;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (node.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING) {
-        if (PERIOD.test(node.textContent.trim())) found = node.textContent.trim();
-      } else break;
+      if (!(node.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
+      const text = node.textContent.trim();
+      if (!text) continue;
+      if (/^(academic period|academic term|term)$/i.test(text)) {
+        afterLabel = true;
+        continue;
+      }
+      if (SRH.isPeriodLabel(text)) {
+        if (afterLabel) labelled = SRH.normalizePeriod(text);
+        else heading = SRH.normalizePeriod(text);
+      }
+      afterLabel = false;
     }
-    return found;
-  }
-
-  function pageKind() {
-    const title = document.title || '';
-    if (/Saved Schedule/i.test(title) && !/View My Saved Schedules/i.test(title)) return 'plan';
-    if (/View My Courses/i.test(title)) return 'registered';
-    if (/Find Course Sections/i.test(title)) return 'catalog';
-    return 'other';
+    return labelled || heading;
   }
 
   function savedScheduleName() {
@@ -52,47 +59,52 @@
     return m ? m[1].trim() : 'Saved schedule';
   }
 
-  // Returns { kind, planName, sections } for the current page.
-  function readPage() {
-    const kind = pageKind();
+  function isSectionColumn(name) {
+    return ['section', 'course section', 'course section listing', 'section listing'].includes(name.toLowerCase());
+  }
+
+  // Returns what this page holds:
+  //   { kind, planName, sections, unsupported, unreadable }
+  function readPage(school) {
+    const kind = SRH.pageKindFromTitle(document.title, school);
     const sections = [];
-    if (kind === 'other') return { kind, sections };
+    if (kind === 'other' || kind === 'planList') return { kind, sections };
 
     for (const table of document.querySelectorAll('table')) {
       const headers = leafHeaders(table);
-      if (!headers.some((h) => h === 'Section' || h === 'Course Section')) continue;
-      const period = headers.includes('Academic Period') ? null : periodBefore(table);
+      if (!headers.some((h) => isSectionColumn(h.name))) continue;
+      const hasPeriodColumn = headers.some((h) => ['academic period', 'term', 'academic term'].includes(h.name.toLowerCase()));
+      const period = hasPeriodColumn ? null : periodBefore(table);
 
-      let carry = {}; // rows after the first in a course leave Course and Units blank
+      const carry = {}; // later rows of a course leave the course-level cells blank
       for (const tr of table.querySelectorAll('tbody tr')) {
         const cells = [...tr.children];
         if (cells.length !== headers.length) continue;
         const row = {};
         headers.forEach((h, i) => {
-          if (h) row[h] = (cells[i].innerText || '').trim();
-        });
-        for (const key of ['Course', 'Course Listing', 'Units']) {
-          if (key in row) {
-            if (row[key]) carry[key] = row[key];
-            else row[key] = carry[key] || '';
+          if (!h.name) return;
+          let value = (cells[i].innerText || '').trim();
+          if (h.courseLevel) {
+            if (value) carry[h.name] = value;
+            else value = carry[h.name] || '';
           }
-        }
-        const section = SRH.normalizeSection(row, { period });
+          row[h.name] = value;
+        });
+        const section = SRH.normalizeSection(row, { period, columns: school.columns });
         if (section) sections.push(section);
       }
     }
 
-    // Workday's standard "Find Course Sections" report shows cards with no seat
-    // counts or lecture/lab type. Only the "SCU Find Course Sections" table has them.
-    const unsupported = kind === 'catalog' && sections.length === 0 && !/^SCU /i.test(document.title);
-
-    // A page we expect to read has table rows, but none became a section: most likely
-    // Workday renamed a column or changed its layout. Say so instead of staying silent.
     const tableRows = document.querySelectorAll('table tbody tr').length;
+    // A course search with no table at all usually shows cards, which leave out
+    // seats and lecture/lab type.
+    const unsupported = kind === 'catalog' && sections.length === 0 && tableRows === 0 &&
+      /section details/i.test(document.body.innerText || '');
+    // Rows are there but none became a class: Workday probably changed its layout.
     const unreadable = !unsupported && sections.length === 0 && tableRows > 0;
 
     return { kind, planName: kind === 'plan' ? savedScheduleName() : null, sections, unsupported, unreadable };
   }
 
-  root.SRH = Object.assign(root.SRH || {}, { readPage, leafHeaders, pageKind });
+  root.SRH = Object.assign(root.SRH || {}, { readPage, leafHeaders });
 })(globalThis);

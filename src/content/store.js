@@ -3,7 +3,13 @@
 (function (root) {
   'use strict';
   const SRH = root.SRH;
-  const KEY = 'srh:v1';
+  // One storage slot per school, so a student who uses two schools' Workday
+  // (or a shared computer) never mixes their classes.
+  let KEY = 'srh:v1';
+
+  function useSchool(tenant) {
+    KEY = `srh:v1:${tenant}`;
+  }
 
   function empty() {
     return { sections: {}, plans: {}, registered: {}, activePlan: null };
@@ -57,5 +63,5 @@
     return empty();
   }
 
-  root.SRH = Object.assign(root.SRH || {}, { store: { load, record, setActivePlan, clear } });
+  root.SRH = Object.assign(root.SRH || {}, { store: { useSchool, load, record, setActivePlan, clear } });
 })(globalThis);

@@ -31,5 +31,5 @@
     });
     sections[s.id] = { ...s, seenAt: now };
   }
-  await chrome.storage.local.set({ 'srh:v1': { sections, plans: {}, registered: {}, activePlan: null } });
+  await chrome.storage.local.set({ [`srh:v1:${SRH.tenantFromUrl(location.href)}`]: { sections, plans: {}, registered: {}, activePlan: null } });
 })();

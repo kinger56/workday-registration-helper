@@ -1,6 +1,6 @@
-# SCU Registration Helper
+# Registration Helper for Workday
 
-A Chrome extension for Santa Clara University's Workday. When a class in your saved schedule is **closed**, or **doesn't register**, it shows the open sections that still fit around the rest of your schedule, including lecture + lab pairs and other courses that fill the same Core requirement.
+A Chrome extension for colleges that use Workday Student. Built at Santa Clara University, written to work at other Workday schools. When a class in your saved schedule is **closed**, or **doesn't register**, it shows the open sections that still fit around the rest of your schedule, including lecture + lab pairs and other courses that fill the same Core requirement.
 
 ![The panel on a demo saved schedule](docs/demo-panel.jpg)
 
@@ -28,7 +28,7 @@ Registering from a saved schedule usually works, until one class is full. Then y
 1. Download or clone this repository.
 2. In Chrome, go to `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and choose this folder.
-4. Open Workday (`myworkday.com/scu`). A red **Registration Helper** tab appears on the right edge. Click it to open; drag the closed tab up or down if it covers something.
+4. Open your school's Workday (any `*.myworkday.com` address). A red **Registration Helper** tab appears on the right edge. Click it to open; drag the closed tab up or down if it covers something.
 
 ## How to use it
 
@@ -42,12 +42,39 @@ Registering from a saved schedule usually works, until one class is full. Then y
 | File | What it does |
 | --- | --- |
 | `src/lib/schedule.js` | Pure logic with no browser code: parses Workday's meeting patterns (`M W F \| 10:30 AM - 11:35 AM`), checks time conflicts, builds lecture + lab combinations and ranks them. |
-| `src/content/parse.js` | Reads Workday's tables by their column headers, including the two-row headers on saved schedules, and finds which quarter each table belongs to. |
+| `src/schools.js` | Per-school settings, and how a page is recognised from its title. |
+| `src/content/parse.js` | Reads Workday's tables by their column headers, including two-row headers, and finds which term each table belongs to. |
 | `src/content/store.js` | Saves sections, plans and registered classes in `chrome.storage.local`. |
 | `src/content/panel.js` | The panel, drawn in a shadow root so Workday's styles don't affect it. |
 | `src/content/main.js` | Re-reads the page whenever Workday changes it (Workday is a single-page app). |
 
 Finding backups is a small constraint-satisfaction problem. For each course, it takes every combination of one section per required format (Lecture, Laboratory, …), drops the ones that are closed or clash with a fixed set of classes, and sorts the rest.
+
+## Schools
+
+| School | Status |
+| --- | --- |
+| Santa Clara University | Tested on real pages |
+| Other Workday schools | General rules: should work, not yet tested |
+
+The extension runs on every `*.myworkday.com` page but only shows the panel on registration pages (saved schedules, My Courses, course search). Each school's data is stored separately.
+
+Schools word things differently, so the reader accepts:
+
+- **Class names** such as `PHYS 31-18 - Title`, `CS 101-001 - Title`, `MATH-2414-003` and `ART H 1A-2`
+- **Days** such as `M W F`, `MWF`, `TR`, `TTh`, `Tu Th` and `Mon/Wed/Fri`
+- **Times** in 12-hour or 24-hour format, including `11:00 - 12:15 PM`
+- **Terms** such as `Winter 2027 Quarter`, `Fall 2026 Semester` and `2026 Fall`
+- **Seats** written as `26/30`, `25 of 30`, a *Seats Available* column, or separate *Capacity* and *Enrolled* columns
+- **Column names** under several common names (see `COLUMNS` in `src/lib/schedule.js`)
+
+### Adding a school
+
+Most schools need nothing. Add an entry to `src/schools.js` only for things that can't be guessed, such as the name of a school's own course-search report:
+
+1. Find the school's Workday *tenant*: the first part of the path after `myworkday.com`. For `https://wd5.myworkday.com/example/d/home.htmld` it is `example`.
+2. Copy the `scu` entry, change the key, and fill in what differs: `catalogReports`, extra `columns` names, or extra `pageTitles`.
+3. Add a test with a row copied from that school's page, with names and IDs removed.
 
 ## Development
 
@@ -70,11 +97,11 @@ Then visit `http://localhost:8766/dev/demo.html`.
 - **Seat counts are only as fresh as the last time you opened the page.** Anything older than an hour is marked *check again* and ranked below fresh results.
 - **Sections with no meeting time** (online or TBA) can't clash on paper, so they are labelled and ranked below sections with a time.
 - **Lecture/lab pairing rules aren't on the pages it reads.** It pairs any lecture with any lab that fits. If a course requires a specific pair, Workday refuses it when you register; try the next suggestion.
-- **Built against SCU's Workday layout as of December 2026.** If Workday changes its tables, the panel says it couldn't read the page instead of failing silently, and `parse.js` needs updating.
+- **Tested on SCU's Workday as of December 2026.** Other schools use the general rules until someone tests them. If Workday changes its tables, the panel says it couldn't read the page instead of failing silently, and `parse.js` needs updating.
 - Workday's standard *Find Course Sections* report isn't supported (no seat counts or lecture/lab type). The panel points to *SCU Find Course Sections* instead.
 - It does not know prerequisites.
 
-Not affiliated with Santa Clara University or Workday.
+Not affiliated with or endorsed by Workday, Inc. or any university.
 
 ## License
 

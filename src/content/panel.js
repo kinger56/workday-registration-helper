@@ -136,7 +136,7 @@
     }
     else if (!r.seenOtherSections) {
       block.append(h('p', { class: 'note' },
-        `I haven't seen other ${r.course} sections yet. Open SCU Find Course Sections for this quarter and search "${r.course}", then come back.`));
+        `I haven't seen other ${r.course} sections yet. Open ${catalogName} for this term and search "${r.course}", then come back.`));
     } else if (r.fullFormats && r.fullFormats.length) {
       const which = r.fullFormats.map((f) => f.toLowerCase()).join(' and ');
       block.append(h('p', { class: 'note' },
@@ -152,7 +152,11 @@
     return block;
   }
 
-  function create({ onSelectPlan, onClear }) {
+  // The course-search report that shows a table with seats at this school.
+  let catalogName = 'Find Course Sections';
+
+  function create({ school, onSelectPlan, onClear }) {
+    if (school && school.catalogReports.length) catalogName = school.catalogReports[0];
     const host = document.createElement('srh-panel');
     const shadow = host.attachShadow({ mode: 'open' });
     shadow.append(h('style', null, CSS));
@@ -198,7 +202,9 @@
 
       if (page.unsupported) {
         body.append(h('p', { class: 'note warn' },
-          'This version of Find Course Sections does not show seats or lecture/lab. Search Workday for "SCU Find Course Sections" and use that one instead.'));
+          school && school.catalogReports.length
+            ? `This course search shows cards without seats or lecture/lab. Search Workday for "${catalogName}" and use that one instead.`
+            : "This course search shows cards without seats or lecture/lab, so I can't read it. If your school has another course-search report that shows a table, use that one."));
       }
       if (page.unreadable) {
         body.append(h('p', { class: 'note warn' },
@@ -229,21 +235,29 @@
         if (reg && SRH.registrationDone(planSections, regSections)) {
           modeNote = `Compared with your registered classes (seen ${ago(reg.seenAt)}).`;
         } else if (regCount) {
-          modeNote = `You're registered for ${regCount} class${regCount === 1 ? '' : 'es'} this quarter but haven't registered from this plan yet, so I'm checking it as a plan. Classes you already have count as busy times.`;
+          modeNote = `You're registered for ${regCount} class${regCount === 1 ? '' : 'es'} this term but haven't registered from this plan yet, so I'm checking it as a plan. Classes you already have count as busy times.`;
         } else {
-          modeNote = 'Not registered yet for this quarter, as far as I know. After registering, open View My Courses and I will look for anything missing.';
+          modeNote = 'Not registered yet for this term, as far as I know. After registering, open View My Courses and I will look for anything missing.';
         }
         body.append(h('p', { class: 'note' }, modeNote));
         if (results && results.length) body.append(...results.map(courseBlock));
       }
 
+      body.append(h('p', { class: 'note small' }, school && school.known
+        ? `School: ${school.name}`
+        : `School: ${school ? school.tenant : 'unknown'} (no school settings yet, using the general rules)`));
       body.append(h('footer', null,
         h('span', null, 'Only reads pages you open. You register yourself.'),
         h('button', { onclick: onClear }, 'Clear data')
       ));
     }
 
-    return { host, render, expand: () => panel.classList.remove('collapsed') };
+    return {
+      host,
+      render,
+      expand: () => panel.classList.remove('collapsed'),
+      setVisible: (visible) => { host.style.display = visible ? '' : 'none'; },
+    };
   }
 
   root.SRH = Object.assign(root.SRH || {}, { panel: { create } });

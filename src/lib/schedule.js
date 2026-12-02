@@ -4,16 +4,64 @@
 (function (root) {
   'use strict';
 
-  const DAY_TOKENS = ['M', 'T', 'W', 'Th', 'F', 'Sa', 'Su'];
-  const TIME_RANGE = /(\d{1,2}:\d{2}\s*[AP]M)\s*-\s*(\d{1,2}:\d{2}\s*[AP]M)/i;
+  // ---------- Reading Workday text ----------
+  // Every school sets up Workday a little differently: column names, how classes
+  // are written, day letters, term names. These functions accept the variations
+  // and turn them into one standard form for the scheduling code below.
 
-  // "2:15 PM" -> minutes after midnight (855)
+  // Standard day names used everywhere else: M T W Th F Sa Su
+  const DAY_ORDER = ['M', 'T', 'W', 'Th', 'F', 'Sa', 'Su'];
+  const DAY_WORDS = {
+    m: 'M', mo: 'M', mon: 'M', monday: 'M',
+    t: 'T', tu: 'T', tue: 'T', tues: 'T', tuesday: 'T',
+    w: 'W', we: 'W', wed: 'W', wednesday: 'W',
+    th: 'Th', r: 'Th', thu: 'Th', thur: 'Th', thurs: 'Th', thursday: 'Th',
+    f: 'F', fr: 'F', fri: 'F', friday: 'F',
+    s: 'Sa', sa: 'Sa', sat: 'Sa', saturday: 'Sa',
+    u: 'Su', su: 'Su', sun: 'Su', sunday: 'Su',
+  };
+  // Letters that can appear run together, as in "MWF", "TTh", "TR" or "MTWRF".
+  const DAY_CHUNKS = ['th', 'tu', 'sa', 'su', 'm', 't', 'w', 'r', 'f', 's', 'u'];
+
+  // Splits a run like "TTh" into days; returns null unless the whole word is days.
+  function splitDayRun(word) {
+    const days = [];
+    let i = 0;
+    const lower = word.toLowerCase();
+    while (i < lower.length) {
+      const chunk = DAY_CHUNKS.find((c) => lower.startsWith(c, i));
+      if (!chunk) return null;
+      days.push(DAY_WORDS[chunk]);
+      i += chunk.length;
+    }
+    return days;
+  }
+
+  // "M W F", "MWF", "Mon/Wed/Fri", "TR", "Tu Th" -> ["M", "W", "F"] etc.
+  function parseDays(text) {
+    const found = new Set();
+    for (const word of String(text || '').split(/[\s,/|&+]+/).filter(Boolean)) {
+      const lower = word.toLowerCase().replace(/\.$/, '');
+      if (DAY_WORDS[lower]) found.add(DAY_WORDS[lower]);
+      else if (/^[a-z]{2,7}$/i.test(word)) (splitDayRun(word) || []).forEach((d) => found.add(d));
+    }
+    return DAY_ORDER.filter((d) => found.has(d));
+  }
+
+  // Times are always written h:mm, with or without AM/PM (24-hour clocks have none).
+  const TIME_RANGE = /(\d{1,2}:\d{2})\s*([ap]\.?\s?m\.?)?\s*[-–—]\s*(\d{1,2}:\d{2})\s*([ap]\.?\s?m\.?)?/i;
+
+  function clockMinutes(hm, suffix) {
+    const [h, m] = hm.split(':').map(Number);
+    if (!suffix) return h * 60 + m;
+    const pm = /^p/i.test(suffix);
+    return ((h % 12) + (pm ? 12 : 0)) * 60 + m;
+  }
+
+  // "2:15 PM" -> 855, "14:15" -> 855
   function parseClock(text) {
-    const m = /^(\d{1,2}):(\d{2})\s*([AP]M)$/i.exec(String(text).trim());
-    if (!m) return null;
-    let hours = Number(m[1]) % 12;
-    if (m[3].toUpperCase() === 'PM') hours += 12;
-    return hours * 60 + Number(m[2]);
+    const m = /^(\d{1,2}:\d{2})\s*([ap]\.?\s?m\.?)?$/i.exec(String(text).trim());
+    return m ? clockMinutes(m[1], m[2]) : null;
   }
 
   // 855 -> "2:15 PM"
@@ -25,54 +73,151 @@
     return `${h12}:${mins} ${suffix}`;
   }
 
-  // "01/04/2027" -> "2027-01-04" (sorts and compares as text)
+  // "01/04/2027" or "2027-01-04" -> "2027-01-04" (sorts and compares as text)
   function parseDate(text) {
-    const m = /(\d{2})\/(\d{2})\/(\d{4})/.exec(String(text || ''));
-    return m ? `${m[3]}-${m[1]}-${m[2]}` : null;
+    const us = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(text || ''));
+    if (us) return `${us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}`;
+    const iso = /(\d{4})-(\d{2})-(\d{2})/.exec(String(text || ''));
+    return iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : null;
   }
 
-  // Workday writes one meeting per line:
+  // One meeting per line. Examples from different schools:
   //   "M W F | 10:30 AM - 11:35 AM | RM 1308 SCDI"
-  //   "T Th | 2:00 PM - 3:40 PM"
+  //   "MWF 9:00 AM - 9:50 AM"            "TR | 13:00 - 14:15 | Hall 2"
+  //   "Mon/Wed 10:00 AM - 11:15 AM"     "01/04/2027 - 03/19/2027 | MWF | 10:30 AM - 11:20 AM"
   function parseMeetingPatterns(text) {
     const meetings = [];
     for (const line of String(text || '').split(/\n+/)) {
       const parts = line.split('|').map((p) => p.trim());
       const timeIndex = parts.findIndex((p) => TIME_RANGE.test(p));
-      if (timeIndex < 1) continue;
-      const days = parts[timeIndex - 1].split(/\s+/).filter((d) => DAY_TOKENS.includes(d));
-      const [, from, to] = TIME_RANGE.exec(parts[timeIndex]);
-      const start = parseClock(from);
-      const end = parseClock(to);
-      if (!days.length || start == null || end == null) continue;
-      const location = parts.slice(timeIndex + 1).filter(Boolean).join(' ');
+      if (timeIndex < 0) continue;
+      const match = TIME_RANGE.exec(parts[timeIndex]);
+      const before = parts[timeIndex].slice(0, match.index).trim();
+      const days = parseDays(before || parts[timeIndex - 1] || '');
+
+      // "11:00 - 12:15 PM": the start borrows the end's AM/PM unless that puts it after the end.
+      const end = clockMinutes(match[3], match[4]);
+      let start = clockMinutes(match[1], match[2] || match[4]);
+      if (!match[2] && match[4] && start > end) start = clockMinutes(match[1], 'am');
+
+      if (!days.length) continue;
+      const after = parts[timeIndex].slice(match.index + match[0].length).trim();
+      const location = [after, ...parts.slice(timeIndex + 1)].filter(Boolean).join(' ');
       meetings.push({ days, start, end, location });
     }
     return meetings;
   }
 
-  // "PHYS 31-18 - Physics for Scientists and Engineers I (-)"
-  //   -> { course: "PHYS 31", section: "18", title: "Physics for Scientists and Engineers I" }
+  // "PHYS 31-18 - Physics I (-)"  -> course "PHYS 31",  section "18"
+  // "MATH-2414-003 - Calculus II" -> course "MATH-2414", section "003"
+  // "ART H 1A-2 - Art History"    -> course "ART H 1A",  section "2"
+  // "CHEM 1A-01"                  -> course "CHEM 1A",   section "01" (no title)
   function parseSectionTitle(text) {
-    const m = /^([A-Z]{2,5})\s+(\w+)-(\w+)\s+-\s+(.*?)(?:\s*\(-\))?\s*$/.exec(String(text || '').split('\n')[0].trim());
+    const line = String(text || '').split('\n')[0].trim().replace(/\s*\(-\)\s*$/, '');
+    const m = /^(.+?)-([A-Za-z0-9]+)(?:\s+-\s+(.+))?$/.exec(line);
     if (!m) return null;
-    return { course: `${m[1]} ${m[2]}`, section: m[3], title: m[4] };
+    const course = m[1].trim().replace(/\s+/g, ' ');
+    if (!/[A-Za-z]/.test(course) || !/\d/.test(course) || course.length > 24) return null;
+    return { course, section: m[2], title: (m[3] || '').trim() || course };
   }
 
+  // Term names: "Winter 2027 Quarter", "Fall 2026 Semester", "2026 Fall",
+  // "Spring 2027 Quarter (03/30/2027-06/10/2027)", "Winter 2027 Quarter Session 2".
+  const PERIOD = /^((?:Fall|Autumn|Winter|Spring|Summer)\s+\d{4}|\d{4}\s+(?:Fall|Autumn|Winter|Spring|Summer))(?:\s+(?:Quarter|Semester|Term|Trimester))?/i;
+
+  function isPeriodLabel(text) {
+    const t = String(text || '').trim();
+    return t.length < 80 && PERIOD.test(t);
+  }
+
+  // Same term written slightly differently on different pages -> one key,
+  // e.g. "winter 2027 quarter (01/04/2027-03/19/2027)" -> "Winter 2027 Quarter".
+  function normalizePeriod(text) {
+    const t = String(text || '').trim();
+    const m = PERIOD.exec(t);
+    if (!m) return t || null;
+    return m[0].replace(/\s+/g, ' ').toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  }
+
+  function normalizeStatus(text) {
+    const t = String(text || '').toLowerCase();
+    if (!t) return '';
+    if (/wait/.test(t)) return 'Waitlist';
+    if (/closed|full|cancel/.test(t)) return 'Closed';
+    if (/open|available/.test(t)) return 'Open';
+    return String(text).trim();
+  }
+
+  function normalizeRegistration(text) {
+    const t = String(text || '').toLowerCase();
+    if (!t) return '';
+    if (/wait/.test(t)) return 'Waitlisted';
+    if (/drop|withdr|not |cancel/.test(t)) return String(text).trim();
+    if (/registered|enrolled/.test(t)) return 'Registered';
+    return String(text).trim();
+  }
+
+  const FORMAT_WORDS = [
+    [/^(lec|lecture)/i, 'Lecture'],
+    [/^(lab|laboratory)/i, 'Laboratory'],
+    [/^(dis|disc|discussion)/i, 'Discussion'],
+    [/^(sem|seminar)/i, 'Seminar'],
+    [/^(rec|recitation)/i, 'Recitation'],
+    [/^(stu|studio)/i, 'Studio'],
+  ];
+
+  // "LEC" -> "Lecture". With no format column, guess from the title ("... Lab").
+  function normalizeFormat(text, title) {
+    const t = String(text || '').trim();
+    if (t) {
+      const hit = FORMAT_WORDS.find(([re]) => re.test(t));
+      return hit ? hit[1] : t;
+    }
+    if (/\blab(oratory)?\b/i.test(title || '')) return 'Laboratory';
+    if (/\bdiscussion\b/i.test(title || '')) return 'Discussion';
+    return 'Section';
+  }
+
+  // The column names each piece of information goes by at different schools.
+  // A school's settings can add more (see src/schools.js).
+  const COLUMNS = {
+    section: ['course section', 'section', 'course section listing', 'section listing'],
+    status: ['section status', 'enrollment status', 'class status', 'availability'],
+    registration: ['registration status', 'my registration status'],
+    seatsPair: ['enrolled/capacity', 'enrollment/capacity', 'enrolled / capacity'],
+    seatsLeft: ['seats available', 'available seats', 'open seats', 'seats remaining', 'seats open', 'remaining seats'],
+    capacity: ['capacity', 'section capacity', 'enrollment capacity', 'max enrollment'],
+    enrolled: ['enrolled', 'total enrolled', 'current enrollment', 'enrollment count'],
+    meetings: ['meeting patterns', 'meeting pattern', 'meeting times', 'meeting information', 'days and times'],
+    locations: ['locations', 'location', 'room', 'rooms'],
+    format: ['instructional format', 'format', 'component', 'instructional method'],
+    instructor: ['instructor', 'instructors', 'all instructors', 'instructor(s)', 'primary instructor'],
+    period: ['academic period', 'term', 'academic term'],
+    tags: ['course tags', 'section tags', 'requirement designations'],
+    start: ['start date', 'section start date'],
+    end: ['end date', 'section end date'],
+    units: ['units', 'credits', 'credit hours', 'minimum units'],
+  };
+
   // Turn one table row ({ "Column Header": "cell text" }) into a section object.
-  // Works for all three pages: a saved schedule, View My Courses and Find Course Sections.
+  //   context.period:  the term shown above the table, if the row has none
+  //   context.columns: extra column names from the school's settings
   function normalizeSection(row, context) {
-    const pick = (...names) => {
-      for (const n of names) if (row[n] != null && String(row[n]).trim() !== '') return String(row[n]).trim();
+    const ctx = context || {};
+    const cells = {};
+    for (const [k, v] of Object.entries(row)) cells[k.trim().toLowerCase()] = v == null ? '' : String(v).trim();
+    const pick = (field) => {
+      const names = COLUMNS[field].concat(((ctx.columns || {})[field] || []).map((n) => n.toLowerCase()));
+      for (const n of names) if (cells[n]) return cells[n];
       return '';
     };
-    const parsed = parseSectionTitle(pick('Course Section', 'Section'));
+
+    const parsed = parseSectionTitle(pick('section'));
     if (!parsed) return null;
 
-    const period = pick('Academic Period') || (context && context.period) || 'Unknown period';
-    let meetingText = pick('Meeting Patterns');
-    // Find Course Sections puts the room in its own "Locations" column.
-    const locations = pick('Locations');
+    const period = normalizePeriod(pick('period') || ctx.period) || 'Unknown period';
+    let meetingText = pick('meetings');
+    const locations = pick('locations');
     if (locations && meetingText && !meetingText.includes(locations)) meetingText += ` | ${locations}`;
 
     const section = {
@@ -81,28 +226,38 @@
       course: parsed.course,
       section: parsed.section,
       title: parsed.title,
-      format: pick('Instructional Format') || 'Section',
-      instructor: pick('Instructor', 'All Instructors'),
+      format: normalizeFormat(pick('format'), parsed.title),
+      instructor: pick('instructor'),
       meetings: parseMeetingPatterns(meetingText),
-      start: parseDate(pick('Start Date')),
-      end: parseDate(pick('End Date')),
-      units: pick('Units') || null,
+      start: parseDate(pick('start')),
+      end: parseDate(pick('end')),
+      units: pick('units') || null,
     };
 
-    const status = pick('Section Status');
-    if (status) section.status = status; // Open, Closed, Waitlist
+    const status = normalizeStatus(pick('status'));
+    if (status) section.status = status;
 
-    const registration = pick('Registration Status');
-    if (registration) section.registration = registration; // Registered, Dropped, ...
+    const registration = normalizeRegistration(pick('registration'));
+    if (registration) section.registration = registration;
 
-    const seats = /(\d+)\s*\/\s*(\d+)/.exec(pick('Enrolled/Capacity'));
-    if (seats) {
-      section.enrolled = Number(seats[1]);
-      section.capacity = Number(seats[2]);
+    // Seats come as "26/25", "25 of 30", a "seats left" number, or capacity + enrolled.
+    const pair = /(\d+)\s*(?:\/|of)\s*(\d+)/i.exec(pick('seatsPair'));
+    const left = /(\d+)/.exec(pick('seatsLeft'));
+    const cap = /(\d+)/.exec(pick('capacity'));
+    const enr = /(\d+)/.exec(pick('enrolled'));
+    if (pair) {
+      section.enrolled = Number(pair[1]);
+      section.capacity = Number(pair[2]);
+      section.seatsLeft = Math.max(0, section.capacity - section.enrolled);
+    } else if (left) {
+      section.seatsLeft = Number(left[1]);
+    } else if (cap && enr) {
+      section.capacity = Number(cap[1]);
+      section.enrolled = Number(enr[1]);
       section.seatsLeft = Math.max(0, section.capacity - section.enrolled);
     }
 
-    const tags = pick('Course Tags');
+    const tags = pick('tags');
     if (tags) section.tags = tags.split('\n').map((t) => t.trim()).filter(Boolean);
 
     return section;
@@ -325,6 +480,12 @@
     parseDate,
     parseMeetingPatterns,
     parseSectionTitle,
+    parseDays,
+    normalizePeriod,
+    isPeriodLabel,
+    normalizeStatus,
+    normalizeRegistration,
+    normalizeFormat,
     normalizeSection,
     sectionsConflict,
     findCourseOptions,
