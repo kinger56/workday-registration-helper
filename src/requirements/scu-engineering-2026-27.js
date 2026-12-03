@@ -15,7 +15,9 @@
   });
 
   // ---------------- Computer Science and Engineering (BS) ----------------
-  const cse = base('cse-bs', 'Computer Science and Engineering (BS)', 'computer-science-and-engineering.html',
+  // Checked 2026-12-02: every course and range compared with the 2026-27 Bulletin page
+  // (script comparison plus reading each difference); Workday name seen on a real CSE student's pages.
+  const cse = { ...base('cse-bs', 'Computer Science and Engineering (BS)', 'computer-science-and-engineering.html',
     'Computer Science and Engineering Major (BS)', [
       { id: 'engl', group: 'English', label: 'ENGL 181', all: ['ENGL 181'] },
       { id: 'math-core', group: 'Mathematics', label: 'MATH 11–14 and AMTH 108', all: ['MATH 11', 'MATH 12', 'MATH 13', 'MATH 14', 'AMTH 108'] },
@@ -51,7 +53,7 @@
         id: 'enrichment', group: 'Educational enrichment', label: 'Educational enrichment', manual: true,
         note: 'One of: 8+ units of study abroad; starting the BS/MS and finishing 12 units of it; 6+ units of CSEN 193 research; or 12+ advisor-approved units in one theme or department.',
       },
-    ]);
+    ]), checked: true };
 
   // ---------------- Web Design and Engineering (BS) ----------------
   const wde = base('wde-bs', 'Web Design and Engineering (BS)', 'computer-science-and-engineering.html',
