@@ -1,6 +1,6 @@
 {
   "name": "workday-registration-helper",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Chrome extension: finds open sections that fit your schedule when a Workday class is closed or didn't register.",
   "scripts": {

@@ -16,6 +16,7 @@ Registering from a saved schedule usually works, until one class is full. Then y
 - **Same requirement:** if a course carries a Course Tag (such as `Core Explorations :: Natural Science`), it also suggests other courses with that tag that fit.
 - **Ranking:** open before waitlist, more seats first, and a small bonus for no 8 AM classes.
 - Shows when each section was last seen, so you know how fresh the seat count is.
+- **Your major:** shows which major requirements you've finished, are taking, or still need, from the classes in View My Courses plus any AP or transfer credit you mark. Course search results and backups are labelled with what they count toward, and full classes get backups that fill the same requirement.
 
 ## What it never does
 
@@ -82,6 +83,16 @@ Most schools need nothing. Add an entry to `src/schools.js` only for things that
 1. Find the school's Workday *tenant*: the first part of the path after `myworkday.com`. For `https://wd5.myworkday.com/example/d/home.htmld` it is `example`.
 2. Copy the `scu` entry, change the key, and fill in what differs: `catalogReports`, extra `columns` names, or extra `pageTitles`.
 3. Add a test with a row copied from that school's page, with names and IDs removed.
+
+## Major requirements
+
+Requirements come from each school's catalog, one file per school in `src/requirements/` (format in [`src/requirements/README.md`](src/requirements/README.md)).
+
+| School | Majors | Catalog |
+| --- | --- | --- |
+| Santa Clara University | 49 majors (60 entries, counting tracks and emphases) across Engineering, Business, and Arts and Sciences | 2026–27 Undergraduate Bulletin |
+
+About 89% of requirements are checked automatically. The rest (unit totals, unlisted "approved" course lists, advisor approvals) are shown as "check with your advisor", with the rule spelled out. Every major is marked **not yet checked by a student in it** until someone in that major compares it with the Bulletin: if that's you, please open an issue or pull request. This is not an official degree audit; your school's audit and your advisor have the final say. Grades and the University Core Curriculum are not included.
 
 ## Development
 
