@@ -14,10 +14,12 @@
       "js": [
         "src/lib/schedule.js",
         "src/lib/requirements.js",
+        "src/lib/eligibility.js",
         "src/schools.js",
         "src/requirements/scu-arts-sciences-2026-27.js",
         "src/requirements/scu-business-2026-27.js",
         "src/requirements/scu-engineering-2026-27.js",
+        "src/data/scu-courses-2026-27.js",
         "src/content/parse.js",
         "src/content/store.js",
         "src/content/panel.js",

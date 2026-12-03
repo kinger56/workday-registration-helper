@@ -14,6 +14,8 @@ Registering from a saved schedule usually works, until one class is full. Then y
 - **After registration:** open **View My Courses** and it finds the classes from your plan that didn't register, then lists backups that fit around what you actually got.
 - **Lecture + lab pairs:** for courses like PHYS 31 it picks one lecture and one lab that don't clash with each other or with your other classes.
 - **Same requirement:** if a course carries a Course Tag (such as `Core Explorations :: Natural Science`), it also suggests other courses with that tag that fit.
+- **Your preferences:** four quick questions (your year, units per term, earliest class and latest end, days off). Backups outside your times or days are left out unless nothing else fits, and the panel adds up the units in your plan against your range.
+- **Prerequisites (SCU):** backups you can't take yet, because of a missing prerequisite or class standing, or classes you've already taken, are hidden and listed with the reason. Prerequisites that need a person to read them (majors only, placement, "MATH 30 and 31, or MATH 11, 12, and 13") are shown, not hidden.
 - **Ranking:** open before waitlist, more seats first, and a small bonus for no 8 AM classes.
 - Shows when each section was last seen, so you know how fresh the seat count is.
 - **Your major:** shows which major requirements you've finished, are taking, or still need, from the classes in View My Courses plus any AP or transfer credit you mark. Course search results and backups are labelled with what they count toward, and full classes get backups that fill the same requirement.
@@ -117,7 +119,7 @@ Then visit `http://localhost:8766/dev/demo.html`.
 - **Lecture/lab pairing rules aren't on the pages it reads.** It pairs any lecture with any lab that fits. If a course requires a specific pair, Workday refuses it when you register; try the next suggestion.
 - **Tested on SCU's Workday as of December 2026.** Other schools use the general rules until someone tests them. If Workday changes its tables, the panel says it couldn't read the page instead of failing silently, and `parse.js` needs updating.
 - Workday's standard *Find Course Sections* report isn't supported (no seat counts or lecture/lab type). The panel points to *SCU Find Course Sections* instead.
-- It does not know prerequisites.
+- **Prerequisites come from the 2026-27 Bulletin, for SCU only.** About two thirds of SCU's 1,100 prerequisites are simple enough to check; the rest are shown as text. Grades aren't known, so "C- or better in CSEN 11" only checks that CSEN 11 was taken. Courses you took before Workday shows them (AP, transfer) count once you mark them as credit. Rebuild the data with `node scripts/build-scu-courses.js`.
 
 Not affiliated with or endorsed by Workday, Inc. or any university.
 

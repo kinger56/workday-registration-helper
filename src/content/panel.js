@@ -60,6 +60,18 @@
     .credit-row { display: flex; gap: 4px; margin-top: 6px; }
     .credit-row input { flex: 1; font: inherit; font-size: 12px; padding: 2px 4px; }
     a { color: #0969da; }
+    details.prefs { border: 1px solid #d0d7de; border-radius: 8px; padding: 6px 10px; margin-bottom: 10px; }
+    details.prefs summary { cursor: pointer; font-weight: 600; font-size: 12px; }
+    .form { display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; align-items: center; margin-top: 8px; font-size: 12px; }
+    .form select, .form input { margin: 0; width: 100%; box-sizing: border-box; font: inherit; padding: 2px 4px; }
+    .form .units { display: flex; gap: 4px; align-items: center; }
+    .form .units input { width: 56px; }
+    .days { display: flex; gap: 8px; flex-wrap: wrap; }
+    .days label { display: inline-flex; gap: 2px; align-items: center; }
+    .form .save { grid-column: 1 / -1; justify-self: start; font-size: 12px; padding: 2px 10px; }
+    .hidden-list { margin-top: 6px; font-size: 11px; color: #57606a; }
+    .hidden-list summary { cursor: pointer; }
+    .issue { color: #7d4e00; }
     footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px;
       color: #57606a; font-size: 11px; }
   `;
@@ -117,6 +129,9 @@
   }
 
   function optionSummary(option) {
+    if (option.prefIssues && option.prefIssues.length) {
+      return h('span', { class: 'issue' }, `Nothing fits your preferences; this one ${option.prefIssues.join(', ')}`);
+    }
     if (option.waitlist) return 'Waitlist only';
     if (option.noTime) return 'No time conflict on paper, but check when it actually meets';
     if (option.stale) return 'Fit your schedule when last seen. Reopen the search to confirm seats';
@@ -146,6 +161,11 @@
 
     if (r.options.length) {
       block.append(...r.options.map(optionBlock));
+      if (r.options.outsidePrefs) {
+        const n = r.options.outsidePrefs;
+        block.append(h('p', { class: 'note small' },
+          `${n} more combination${n === 1 ? '' : 's'} left out because ${n === 1 ? "it doesn't" : "they don't"} fit your preferences.`));
+      }
       if (r.options.some((o) => o.sections.length > 1)) {
         block.append(h('p', { class: 'note small' },
           'Some courses require a specific lab with each lecture. Workday checks this when you register, so if it refuses a pair, try the next one.'));
@@ -163,16 +183,32 @@
     if (r.reqOptions && r.reqOptions.length) {
       block.append(h('h4', null, 'Other courses that fill the same major requirement'));
       for (const t of r.reqOptions) {
-        block.append(h('div', { class: 'meta' }, `${t.course} – ${t.title} (${t.requirement})`), optionBlock(t.option));
+        block.append(h('div', { class: 'meta' }, `${t.course} – ${t.title} (${t.requirement})`), checkNote(t), optionBlock(t.option));
       }
     }
     if (r.tagOptions && r.tagOptions.length) {
       block.append(h('h4', null, 'Other courses with the same requirement tag'));
       for (const t of r.tagOptions) {
-        block.append(h('div', { class: 'meta' }, `${t.course} – ${t.title} (${t.sharedTags.join(', ')})`), optionBlock(t.option));
+        block.append(h('div', { class: 'meta' }, `${t.course} – ${t.title} (${t.sharedTags.join(', ')})`), checkNote(t), optionBlock(t.option));
       }
     }
+    if (r.hidden && r.hidden.length) block.append(hiddenList(r.hidden, 'backup'));
     return block;
+  }
+
+  // A prerequisite we couldn't check ourselves: show it so the student can.
+  function checkNote(t) {
+    return t.eligibility && t.eligibility.state === 'check'
+      ? h('div', { class: 'note small issue' }, t.eligibility.reason)
+      : ''; // Element.append would print null
+  }
+
+  // Classes left out because the student can't take them (yet), with the reason.
+  function hiddenList(hidden, noun) {
+    const list = h('details', { class: 'hidden-list' },
+      h('summary', null, `${hidden.length} ${noun}${hidden.length === 1 ? '' : 's'} hidden: already taken or prerequisites not met`));
+    for (const x of hidden) list.append(h('div', null, h('code', null, x.course), ` – ${x.reason}`));
+    return list;
   }
 
   let currentEvaluation = null; // the student's major progress, for "Counts toward" labels
@@ -240,33 +276,150 @@
   }
 
   // On a course search page: which classes shown count toward something still needed.
-  function neededOnPage(page, evaluation) {
+  function neededOnPage(page, evaluation, eligible) {
     if (page.kind !== 'catalog' || !evaluation || !page.sections.length) return null;
     const groups = new Map();
+    const notYet = new Map();
     for (const s of page.sections) {
       const toward = SRH.countsToward(evaluation, s.course);
       if (!toward.length) continue;
-      if (!groups.has(s.course)) groups.set(s.course, { title: s.title, toward, open: 0 });
+      const check = eligible ? eligible(s.course, s.period) : { state: 'ok' };
+      if (check.state === 'taken' || check.state === 'blocked') {
+        notYet.set(s.course, { course: s.course, ...check });
+        continue;
+      }
+      if (!groups.has(s.course)) groups.set(s.course, { title: s.title, toward, open: 0, check });
       if (s.status !== 'Closed') groups.get(s.course).open += 1;
     }
-    if (!groups.size) {
+    if (!groups.size && !notYet.size) {
       return h('p', { class: 'note' }, 'None of the classes shown here count toward what you still need for your major.');
+    }
+    if (!groups.size) {
+      return h('div', null, h('p', { class: 'note' }, "The classes here that count toward your major aren't ones you can take yet."),
+        hiddenList([...notYet.values()], 'class'));
     }
     const block = h('div', { class: 'course ok' }, h('h4', null, 'Classes on this page you still need'));
     for (const [course, g] of groups) {
       block.append(h('div', { class: 'option' },
         h('div', { class: 'line' }, h('code', null, course), h('span', { class: 'meta' }, g.title)),
         h('div', { class: 'counts' }, `Counts toward: ${g.toward.join('; ')}`),
+        g.check.state === 'check' ? h('div', { class: 'note small issue' }, g.check.reason) : null,
         h('div', { class: 'line' }, h('span', { class: `meta${g.open ? '' : ' warn-text'}` },
           g.open ? `${g.open} open section${g.open === 1 ? '' : 's'} shown` : 'All sections shown are closed'), copyButton(course))));
     }
+    if (notYet.size) block.append(hiddenList([...notYet.values()], 'class'));
     return block;
+  }
+
+  // "Your preferences": a few questions that shape the suggestions. Open until answered.
+  let prefsOpen = null; // null = follow whether they've been answered
+  const YEAR_LABEL = { 'first-year': 'First-year', sophomore: 'Sophomore', junior: 'Junior', senior: 'Senior' };
+  const DAYS = [['M', 'Mon'], ['T', 'Tue'], ['W', 'Wed'], ['Th', 'Thu'], ['F', 'Fri']];
+  const hours = (from, to) => {
+    const out = [];
+    for (let m = from; m <= to; m += 30) out.push(m);
+    return out;
+  };
+
+  function prefsSummary(p) {
+    if (!p) return 'Your preferences: answer 4 quick questions';
+    const parts = [];
+    if (p.year) parts.push(YEAR_LABEL[p.year]);
+    if (p.minUnits || p.maxUnits) parts.push(`${p.minUnits || '?'}–${p.maxUnits || '?'} units`);
+    if (p.earliest != null) parts.push(`from ${SRH.formatClock(p.earliest)}`);
+    if (p.latest != null) parts.push(`until ${SRH.formatClock(p.latest)}`);
+    if (p.daysOff && p.daysOff.length) {
+      const names = { M: 'Mondays', T: 'Tuesdays', W: 'Wednesdays', Th: 'Thursdays', F: 'Fridays' };
+      parts.push(`${p.daysOff.map((d) => names[d] || d).join(', ')} off`);
+    }
+    return `Your preferences: ${parts.join(' · ') || 'none set'}`;
+  }
+
+  function prefsBlock(state, onSavePrefs) {
+    const p = state.prefs || {};
+    const wrap = h('details', { class: 'prefs' });
+    wrap.open = prefsOpen == null ? !state.prefs : prefsOpen;
+    wrap.addEventListener('toggle', () => { prefsOpen = wrap.open; });
+    wrap.append(h('summary', null, prefsSummary(state.prefs)));
+
+    const select = (value, options) => {
+      const el = h('select', null, options.map(([v, label]) => {
+        const opt = h('option', { value: v }, label);
+        if (String(v) === String(value == null ? '' : value)) opt.selected = true;
+        return opt;
+      }));
+      return el;
+    };
+    const year = select(p.year || '', [['', 'Choose…'], ...Object.entries(YEAR_LABEL)]);
+    const minUnits = h('input', { type: 'number', min: '1', max: '30', placeholder: '12', value: p.minUnits || '' });
+    const maxUnits = h('input', { type: 'number', min: '1', max: '30', placeholder: '19', value: p.maxUnits || '' });
+    const earliest = select(p.earliest ?? '', [['', 'Any time'], ...hours(7 * 60, 12 * 60).map((m) => [m, `${SRH.formatClock(m)} or later`])]);
+    const latest = select(p.latest ?? '', [['', 'Any time'], ...hours(13 * 60, 22 * 60).map((m) => [m, `by ${SRH.formatClock(m)}`])]);
+    const dayBoxes = DAYS.map(([d, label]) => {
+      const box = h('input', { type: 'checkbox', value: d });
+      box.checked = (p.daysOff || []).includes(d);
+      return h('label', null, box, label);
+    });
+
+    const save = () => {
+      const num = (el) => (el.value === '' ? null : Number(el.value));
+      onSavePrefs({
+        year: year.value || null,
+        minUnits: num(minUnits),
+        maxUnits: num(maxUnits),
+        earliest: num(earliest),
+        latest: num(latest),
+        daysOff: dayBoxes.map((l) => l.firstChild).filter((b) => b.checked).map((b) => b.value),
+      });
+      prefsOpen = false;
+    };
+
+    wrap.append(h('div', { class: 'form' },
+      h('span', null, 'Your year'), year,
+      h('span', null, 'Units per term'), h('div', { class: 'units' }, minUnits, 'to', maxUnits),
+      h('span', null, 'Earliest class'), earliest,
+      h('span', null, 'Done by'), latest,
+      h('span', null, 'Days off'), h('div', { class: 'days' }, dayBoxes),
+      h('button', { class: 'save', onclick: save }, 'Save')
+    ));
+    wrap.append(h('p', { class: 'note small' },
+      'Your year is used for class-standing prerequisites. Backups outside your times or days are left out unless nothing else fits.'));
+    return wrap;
+  }
+
+  // Units for a set of sections, one count per course (a lecture and its lab section
+  // are the same course). Uses Workday's units, else the catalog's.
+  function unitsFor(sections, courseData) {
+    const byCourse = new Map();
+    let unknown = 0;
+    for (const s of sections) {
+      const u = parseFloat(s.units) || SRH.catalogUnits(courseData, s.course);
+      if (u) byCourse.set(s.course, Math.max(byCourse.get(s.course) || 0, u));
+      else if (!byCourse.has(s.course)) byCourse.set(s.course, 0);
+    }
+    for (const v of byCourse.values()) if (!v) unknown += 1;
+    return { total: [...byCourse.values()].reduce((a, b) => a + b, 0), unknown };
+  }
+
+  function unitsNote(label, sections, courseData, prefs) {
+    const { total, unknown } = unitsFor(sections, courseData);
+    if (!total) return null;
+    let text = `${label}: ${total} units${unknown ? ` (+${unknown} class${unknown === 1 ? '' : 'es'} with units unknown)` : ''}`;
+    let warn = false;
+    if (prefs && prefs.minUnits && total < prefs.minUnits) {
+      text += `, ${prefs.minUnits - total} below your minimum of ${prefs.minUnits}`;
+      warn = true;
+    } else if (prefs && prefs.maxUnits && total > prefs.maxUnits) {
+      text += `, ${total - prefs.maxUnits} over your maximum of ${prefs.maxUnits}`;
+      warn = true;
+    } else if (prefs && (prefs.minUnits || prefs.maxUnits)) text += ', within your range';
+    return h('p', { class: warn ? 'note warn' : 'note' }, `${text}.`);
   }
 
   // The course-search report that shows a table with seats at this school.
   let catalogName = 'Find Course Sections';
 
-  function create({ school, programs = [], onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
+  function create({ school, programs = [], courseData = null, onSavePrefs, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
     if (school && school.catalogReports.length) catalogName = school.catalogReports[0];
     const host = document.createElement('srh-panel');
     const shadow = host.attachShadow({ mode: 'open' });
@@ -304,9 +457,10 @@
       else panel.classList.toggle('collapsed');
     });
 
-    function render({ state, page, results, evaluation }) {
+    function render({ state, page, results, evaluation, eligible }) {
       currentEvaluation = evaluation || null;
       body.replaceChildren();
+      body.append(prefsBlock(state, onSavePrefs));
       body.append(majorBlock({ state, evaluation, programs, onSelectProgram, onAddCredit, onRemoveCredit }));
       const plans = Object.entries(state.plans).sort((a, b) => b[1].seenAt - a[1].seenAt);
       const problems = results ? results.filter((r) => r.state === 'missing' || r.state === 'at-risk').length : 0;
@@ -323,7 +477,7 @@
         body.append(h('p', { class: 'note warn' },
           "I can see a table on this page but couldn't read any classes from it. Workday may have changed its layout, so my suggestions may be out of date until the extension is updated."));
       }
-      const needed = neededOnPage(page, evaluation);
+      const needed = neededOnPage(page, evaluation, eligible);
       if (needed) body.append(needed);
       if (page.sections.length) {
         body.append(h('p', { class: 'note' }, `Read ${page.sections.length} section${page.sections.length === 1 ? '' : 's'} from this page.`));
@@ -355,6 +509,11 @@
           modeNote = 'Not registered yet for this term, as far as I know. After registering, open View My Courses and I will look for anything missing.';
         }
         body.append(h('p', { class: 'note' }, modeNote));
+        const afterReg = reg && SRH.registrationDone(planSections, regSections);
+        const units = afterReg
+          ? unitsNote('Registered', regSections.filter((s) => s.registration === 'Registered'), courseData, state.prefs)
+          : unitsNote('This plan', planSections, courseData, state.prefs);
+        if (units) body.append(units);
         if (results && results.length) body.append(...results.map(courseBlock));
       }
 

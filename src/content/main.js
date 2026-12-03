@@ -7,6 +7,8 @@
   // dev/demo.html sets SRH_DEMO_URL to act as a school's Workday page.
   const school = SRH.schoolFor(root.SRH_DEMO_URL || location.href);
   const programs = SRH.programsFor(SRH.programs, school.tenant);
+  // Units and prerequisites from the school's catalog (src/data/), if we have them.
+  const courseData = (SRH.courseData || {})[school.tenant] || null;
   SRH.store.useSchool(school.tenant);
 
   let panel = null; // created the first time a registration page is opened
@@ -18,15 +20,24 @@
   }
 
   // Every class registered in any term (past, current or future), plus marked credit.
-  function evaluateMajor(state) {
-    const program = currentProgram(state);
-    if (!program) return null;
+  function takenCourses(state) {
     const ids = Object.values(state.registered).flatMap((r) => r.sectionIds);
     const sections = ids.map((id) => state.sections[id]).filter(Boolean);
-    return SRH.evaluateProgram(program, SRH.takenFromSections(sections, state.credits));
+    return SRH.takenFromSections(sections, state.credits);
   }
 
-  function analyze(state, evaluation) {
+  function evaluateMajor(state, taken) {
+    const program = currentProgram(state);
+    return program ? SRH.evaluateProgram(program, taken) : null;
+  }
+
+  // (course, period) -> can the student take it? (prerequisites, standing, already taken)
+  function eligibility(state, taken) {
+    const year = state.prefs ? state.prefs.year : null;
+    return (course, period) => SRH.checkCourse(course, { data: courseData, taken, period, year });
+  }
+
+  function analyze(state, evaluation, eligible) {
     const plan = state.plans[state.activePlan];
     if (!plan) return null;
     const known = Object.values(state.sections);
@@ -35,8 +46,10 @@
       plan: plan.sectionIds.map((id) => state.sections[id]).filter(Boolean),
       registered: reg ? reg.sectionIds.map((id) => state.sections[id]).filter(Boolean) : null,
       known,
+      prefs: state.prefs,
+      eligible,
       alternatives: evaluation
-        ? ({ course, period, fixed, exclude }) => SRH.findRequirementAlternatives({ course, period, evaluation, known, fixed, exclude })
+        ? (args) => SRH.findRequirementAlternatives({ ...args, evaluation, known })
         : null,
     });
   }
@@ -50,6 +63,8 @@
     panel = SRH.panel.create({
       school,
       programs,
+      courseData,
+      onSavePrefs: act((prefs) => SRH.store.setPrefs(prefs)),
       onSelectPlan: act((key) => SRH.store.setActivePlan(key)),
       onSelectProgram: act((id) => SRH.store.setProgram(id)),
       onAddCredit: act((code) => SRH.store.addCredit(code)),
@@ -78,11 +93,13 @@
       if (found && found.id !== state.detectedProgram) state = await SRH.store.setDetectedProgram(found.id);
     }
 
-    const evaluation = evaluateMajor(state);
-    const results = analyze(state, evaluation);
+    const taken = takenCourses(state);
+    const evaluation = evaluateMajor(state, taken);
+    const eligible = eligibility(state, taken);
+    const results = analyze(state, evaluation, eligible);
     const p = ensurePanel();
     p.setVisible(true);
-    p.render({ state, page, results, evaluation });
+    p.render({ state, page, results, evaluation, eligible });
     const problems = results ? results.filter((r) => r.state === 'missing' || r.state === 'at-risk').length : 0;
     if (problems > lastProblems) p.expand(); // open by itself when something new needs attention
     lastProblems = problems;

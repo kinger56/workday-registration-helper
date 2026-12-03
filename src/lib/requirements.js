@@ -196,7 +196,8 @@
     return out;
   }
 
-  function findRequirementAlternatives({ course, period, evaluation, known, fixed, exclude, limit = 5, now }) {
+  // eligible/skipped/prefs: as in findTagAlternatives (src/lib/schedule.js).
+  function findRequirementAlternatives({ course, period, evaluation, known, fixed, exclude, limit = 5, now, prefs = null, eligible = null, skipped = null }) {
     if (!evaluation) return [];
     const reqs = substituteSpecs(evaluation, course);
     if (!reqs.length) return [];
@@ -211,10 +212,16 @@
     }
     const results = [];
     for (const [other, { req, sections }] of groups) {
+      const check = eligible ? eligible(other) : { state: 'ok' };
+      if (check.state === 'taken' || check.state === 'blocked') {
+        if (skipped) skipped.push({ course: other, ...check });
+        continue;
+      }
       const formats = [...new Set(sections.map((s) => s.format))];
-      const [best] = S.findCourseOptions({ course: other, period, formats, known, fixed, limit: 1, now });
-      if (best) results.push({ course: other, title: sections[0].title, requirement: req.label, option: best });
+      const [best] = S.findCourseOptions({ course: other, period, formats, known, fixed, limit: 1, now, prefs });
+      if (best) results.push({ course: other, title: sections[0].title, requirement: req.label, option: best, eligibility: check });
     }
+    results.sort((a, b) => a.option.prefIssues.length - b.option.prefIssues.length);
     return results.slice(0, limit);
   }
 

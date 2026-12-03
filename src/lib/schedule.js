@@ -284,9 +284,30 @@
     return section.status !== 'Closed';
   }
 
+  const DAY_NAME = { M: 'Monday', T: 'Tuesday', W: 'Wednesday', Th: 'Thursday', F: 'Friday', Sa: 'Saturday', Su: 'Sunday' };
+
+  // What about these sections goes against the student's preferences, e.g.
+  // ["starts 8:00 AM", "meets Friday"]. prefs: { earliest, latest } in minutes after
+  // midnight, daysOff: ["F"]. Empty when they fit or there are no preferences.
+  function prefIssues(sections, prefs) {
+    if (!prefs) return [];
+    const issues = new Set();
+    for (const s of sections) {
+      for (const m of s.meetings || []) {
+        if (prefs.earliest != null && m.start < prefs.earliest) issues.add(`starts ${formatClock(m.start)}`);
+        if (prefs.latest != null && m.end > prefs.latest) issues.add(`ends ${formatClock(m.end)}`);
+        for (const d of m.days) if ((prefs.daysOff || []).includes(d)) issues.add(`meets ${DAY_NAME[d] || d}`);
+      }
+    }
+    return [...issues];
+  }
+
   // Every way to pick one section of each needed format (e.g. one Lecture + one Laboratory),
   // keeping only combinations that are not closed and fit around `fixed`.
-  function findCourseOptions({ course, period, formats, known, fixed, limit = 5, now = Date.now() }) {
+  // With `prefs`, combinations that break a preference are left out when any others
+  // fit; if none do, they are kept and each carries its `prefIssues`. The returned
+  // array's `outsidePrefs` says how many were left out.
+  function findCourseOptions({ course, period, formats, known, fixed, limit = 5, now = Date.now(), prefs = null }) {
     const candidates = known.filter((s) => s.course === course && s.period === period);
     const byFormat = formats.map((f) => candidates.filter((s) => s.format === f && isUsable(s)));
     if (byFormat.some((list) => list.length === 0)) return [];
@@ -304,17 +325,23 @@
       combos = next;
     }
 
-    return combos
-      .map((sections) => ({ sections, score: scoreCombo(sections, now) }))
-      .sort((a, b) => b.score - a.score)
+    let scored = combos.map((sections) => ({ sections, score: scoreCombo(sections, now), issues: prefIssues(sections, prefs) }));
+    const fitting = scored.filter((c) => !c.issues.length);
+    const outsidePrefs = fitting.length ? scored.length - fitting.length : 0;
+    if (fitting.length) scored = fitting;
+    const options = scored
+      .sort((a, b) => b.score - a.score || a.issues.length - b.issues.length)
       .slice(0, limit)
-      .map(({ sections }) => ({
+      .map(({ sections, issues }) => ({
         sections: sections.slice().sort((a, b) => formatRank(a.format) - formatRank(b.format)),
         waitlist: sections.some((s) => s.status === 'Waitlist'),
         seatsLeft: minSeats(sections),
         stale: sections.some((s) => isStale(s, now)),
         noTime: sections.some(hasNoTime),
+        prefIssues: issues,
       }));
+    options.outsidePrefs = outsidePrefs;
+    return options;
   }
 
   // Seats change by the minute during registration, so a count older than an hour
@@ -365,7 +392,9 @@
   }
 
   // Other courses that share a Course Tag (for example a Core requirement) and fit.
-  function findTagAlternatives({ course, period, known, fixed, exclude, limit = 5, now = Date.now() }) {
+  // eligible(course) -> { state, reason } (see src/lib/eligibility.js); courses that are
+  // "taken" or "blocked" are skipped and added to `skipped`.
+  function findTagAlternatives({ course, period, known, fixed, exclude, limit = 5, now = Date.now(), prefs = null, eligible = null, skipped = null }) {
     const tags = new Set(known.filter((s) => s.course === course && s.tags).flatMap((s) => s.tags));
     if (!tags.size) return [];
     const others = groupByCourse(
@@ -373,13 +402,19 @@
     );
     const results = [];
     for (const [other, sections] of others) {
+      const check = eligible ? eligible(other) : { state: 'ok' };
+      if (check.state === 'taken' || check.state === 'blocked') {
+        if (skipped) skipped.push({ course: other, ...check });
+        continue;
+      }
       const formats = [...new Set(sections.map((s) => s.format))];
-      const [best] = findCourseOptions({ course: other, period, formats, known, fixed, limit: 1, now });
+      const [best] = findCourseOptions({ course: other, period, formats, known, fixed, limit: 1, now, prefs });
       if (best) {
         const shared = (sections[0].tags || []).filter((t) => tags.has(t));
-        results.push({ course: other, title: sections[0].title, sharedTags: shared, option: best });
+        results.push({ course: other, title: sections[0].title, sharedTags: shared, option: best, eligibility: check });
       }
     }
+    results.sort((a, b) => a.option.prefIssues.length - b.option.prefIssues.length);
     return results.slice(0, limit);
   }
 
@@ -402,9 +437,11 @@
   //   registered: sections from View My Courses for the same period, or null if not seen yet
   //   known:      every section the extension has seen (latest copy of each)
   //   now:        the current time in ms, so tests can control what counts as stale
-  //   alternatives: optional ({ course, period, fixed, exclude }) => other courses that
-  //               fill the same major requirement (see src/lib/requirements.js)
-  function analyzePlan({ plan, registered, known, now = Date.now(), alternatives = null }) {
+  //   alternatives: optional ({ course, period, fixed, exclude, prefs, eligible, skipped }) =>
+  //               other courses that fill the same major requirement (src/lib/requirements.js)
+  //   prefs:      the student's time preferences (see prefIssues)
+  //   eligible:   optional (course, period) => { state, reason } (src/lib/eligibility.js)
+  function analyzePlan({ plan, registered, known, now = Date.now(), alternatives = null, prefs = null, eligible = null }) {
     const period = plan.length ? plan[0].period : null;
     const latest = new Map(known.map((s) => [s.id, s]));
     const current = (s) => ({ ...s, ...(latest.get(s.id) || {}) });
@@ -442,9 +479,13 @@
       }
 
       const formats = [...new Set(sections.map((s) => s.format))];
-      const options = findCourseOptions({ course, period, formats, known, fixed, now });
-      const tagOptions = findTagAlternatives({ course, period, known, fixed, exclude, now });
-      const reqOptions = alternatives ? alternatives({ course, period, fixed, exclude }) : [];
+      const options = findCourseOptions({ course, period, formats, known, fixed, now, prefs });
+      // Backups the student can't take (prerequisites, already taken) are hidden but listed.
+      const skipped = [];
+      const canTake = eligible ? (c) => eligible(c, period) : null;
+      const tagOptions = findTagAlternatives({ course, period, known, fixed, exclude, now, prefs, eligible: canTake, skipped });
+      const reqOptions = alternatives ? alternatives({ course, period, fixed, exclude, prefs, eligible: canTake, skipped }) : [];
+      const hidden = [...new Map(skipped.map((x) => [x.course, x])).values()];
       const seenOtherSections = known.some(
         (s) => s.course === course && s.period === period && !sections.some((p) => p.id === s.id)
       );
@@ -452,7 +493,7 @@
       const fullFormats = seenOtherSections
         ? formats.filter((f) => !known.some((s) => s.course === course && s.period === period && s.format === f && isUsable(s)))
         : [];
-      results.push({ ...base, state, options, tagOptions, reqOptions, seenOtherSections, fullFormats });
+      results.push({ ...base, state, options, tagOptions, reqOptions, hidden, seenOtherSections, fullFormats });
     }
 
     const order = { missing: 0, 'at-risk': 1, ok: 2, registered: 3 };
@@ -493,6 +534,7 @@
     sectionsConflict,
     findCourseOptions,
     findTagAlternatives,
+    prefIssues,
     analyzePlan,
     registrationDone,
     isStale,
