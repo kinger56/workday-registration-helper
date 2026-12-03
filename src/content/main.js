@@ -95,7 +95,11 @@
         const term = SRH.store.currentTerm(state);
         const codes = SRH.coursesToFind({ evaluation: evaluateMajor(state, takenCourses(state)), taken: takenCourses(state), term, data: courseData, year: state.prefs && state.prefs.year });
         if (!codes.length) return;
-        if (!confirm(`Look up ${codes.length} classes for ${term} in ${school.catalogReports[0] || 'the course search'}? I'll search each one and read the results. Nothing is changed in Workday.`)) return;
+        if (!(await panel.ask(`Look up ${codes.length} classes for ${term} in ${school.catalogReports[0] || 'the course search'}?\n\nI'll search each one and read the results. Nothing is changed in Workday.`, { yes: 'Look them up' }))) return;
+        if (root.SRH_DEMO_URL) {
+          await panel.ask(`Demo: on Workday this opens ${school.catalogReports[0] || 'the course search'} for ${term} and searches:\n\n${codes.join(', ')}\n\nThe demo already has its classes, so the options below are built from those.`, { yes: 'OK', no: null });
+          return;
+        }
         await SRH.saver.scan({ period: term, codes, url: school.links.catalog ? location.origin + school.links.catalog : null, level: school.academicLevel });
       },
       // Make a Workday saved schedule for each option, one after another.
@@ -110,7 +114,11 @@
         };
         const short = term.replace(/ Quarter| Semester/, '');
         const jobs = options.map((o, i) => ({ createName: `Option ${i + 1} - ${short}`, items: itemsOf(o.sections) }));
-        if (!confirm(`Create ${jobs.length} saved schedules in Workday (${jobs.map((j) => `"${j.createName}"`).join(', ')}) with these classes? I'll make the same clicks you would. Nothing gets registered.`)) return;
+        if (!(await panel.ask(`Create ${jobs.length} saved schedules in Workday?\n\n${jobs.map((j) => `"${j.createName}"`).join('\n')}\n\nI'll make the same clicks you would. Nothing gets registered.`, { yes: 'Create them' }))) return;
+        if (root.SRH_DEMO_URL) {
+          await panel.ask('Demo: on Workday this opens the course search, creates each saved schedule with Workday\u2019s Create button and adds its classes, then moves on to the next one.', { yes: 'OK', no: null });
+          return;
+        }
         await SRH.saver.start({
           period: term, items: jobs[0].items, createName: jobs[0].createName, next: jobs.slice(1),
           url: school.links.catalog ? location.origin + school.links.catalog : null, level: school.academicLevel,
@@ -134,7 +142,11 @@
         const question = createName
           ? `Create a new saved schedule "${name}" in Workday and add ${n} to it?`
           : `Add ${n} to your saved schedule "${name}"?`;
-        if (!confirm(`${question}\n\nRegistration Helper will open the Workday pages and make the same clicks you would. It never registers you.`)) return;
+        if (!(await panel.ask(`${question}\n\nI'll open the Workday pages and make the same clicks you would. It never registers you.`, { yes: createName ? 'Create it' : 'Add them' }))) return;
+        if (root.SRH_DEMO_URL) {
+          await panel.ask('Demo: on Workday this opens the right page and does it for you.', { yes: 'OK', no: null });
+          return;
+        }
         const path = createName ? school.links.catalog : onSearchPage ? null : school.links.savedSchedules;
         await SRH.saver.start({
           period: sections[0].period,
@@ -153,7 +165,7 @@
       onAddCredit: act((code) => SRH.store.addCredit(code)),
       onRemoveCredit: act((code) => SRH.store.removeCredit(code)),
       onClear: async () => {
-        if (!confirm('Clear everything Registration Helper has saved for this school?')) return;
+        if (!(await panel.ask('Clear everything Registration Helper has saved for this school?', { yes: 'Clear it' }))) return;
         await SRH.store.clear();
         lastProblems = 0;
         schedule();

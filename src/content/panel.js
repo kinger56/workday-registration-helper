@@ -8,7 +8,7 @@
     :host { all: initial; }
     /* Open: below Workday's top bar. Closed: a small tab on the right edge, halfway down,
        so it never covers the OK / Cancel buttons at the bottom of Workday's forms. */
-    .panel { position: fixed; right: 16px; top: 72px; z-index: 2147483000; width: 380px;
+    .panel { position: fixed; right: 16px; top: 72px; z-index: 2147483000; width: 380px; max-width: calc(100vw - 32px); box-sizing: border-box;
       max-height: calc(100vh - 96px); display: flex; flex-direction: column; background: #fff; color: #1f2328;
       border: 1px solid #d0d7de; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.18);
       font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -115,6 +115,11 @@
     .big { font-size: 13px; padding: 6px 12px; margin-top: 6px; }
     ol.how { margin: 4px 0 8px; padding-left: 18px; font-size: 12px; }
     ol.how li { margin-bottom: 4px; }
+    .ask { position: absolute; inset: 0; background: rgba(255,255,255,.96); border-radius: 12px; display: flex; flex-direction: column;
+      justify-content: center; padding: 20px; gap: 12px; z-index: 2; }
+    .ask p { margin: 0; font-size: 13px; white-space: pre-line; }
+    .ask .row-buttons { justify-content: flex-end; }
+    .ask button { font-size: 13px; padding: 4px 14px; }
     footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px;
       color: #57606a; font-size: 11px; }
   `;
@@ -1058,9 +1063,24 @@
       }
     }
 
+    // A question inside the panel (pages can't rely on the browser's own pop-ups).
+    // Resolves true for the yes button. With no `yes`, it's just a message with OK.
+    function ask(message, { yes = 'Yes', no = 'Cancel' } = {}) {
+      panel.classList.remove('collapsed');
+      return new Promise((resolve) => {
+        const close = (answer) => { box.remove(); resolve(answer); };
+        const box = h('div', { class: 'ask' }, h('p', null, message),
+          h('div', { class: 'row-buttons' },
+            no ? h('button', { onclick: () => close(false) }, no) : '',
+            h('button', { class: 'primary', onclick: () => close(true) }, yes)));
+        panel.append(box);
+      });
+    }
+
     return {
       host,
       render,
+      ask,
       expand: () => panel.classList.remove('collapsed'),
       setVisible: (visible) => { host.style.display = visible ? '' : 'none'; },
     };
