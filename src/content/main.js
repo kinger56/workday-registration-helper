@@ -40,13 +40,14 @@
     return (course, period) => SRH.checkCourse(course, { data: courseData, taken, period, year });
   }
 
-  function analyze(state, evaluation, eligible) {
-    const plan = state.plans[state.activePlan];
-    if (!plan) return null;
+  // Checks the new schedule (the saved schedule plus any backups swapped in), so a
+  // class stops being a problem once a backup that fits replaces it.
+  function analyze(state, evaluation, eligible, builder) {
+    if (!builder || !builder.sectionIds.length) return null;
     const known = Object.values(state.sections);
-    const reg = state.registered[plan.period];
+    const reg = state.registered[builder.period];
     return SRH.analyzePlan({
-      plan: plan.sectionIds.map((id) => state.sections[id]).filter(Boolean),
+      plan: builder.sectionIds.map((id) => state.sections[id]).filter(Boolean),
       registered: reg ? reg.sectionIds.map((id) => state.sections[id]).filter(Boolean) : null,
       known,
       prefs: state.prefs,
@@ -68,10 +69,9 @@
       programs,
       courseData,
       onSavePrefs: act((prefs) => SRH.store.setPrefs(prefs)),
-      onBuilderAdd: act((ids) => SRH.store.builderAdd(ids)),
+      onBuilderAdd: act((ids, replaces) => SRH.store.builderAdd(ids, replaces)),
       onBuilderRemove: act((course) => SRH.store.builderRemove(course)),
-      onBuilderFromPlan: act((key) => SRH.store.builderFromPlan(key)),
-      onBuilderClear: act(() => SRH.store.builderClear()),
+      onBuilderReset: act(() => SRH.store.builderReset()),
       // Put My schedule into the Workday saved schedule whose Add Course Sections page is open.
       onSaveToWorkday: async (sections) => {
         const byCourse = new Map();
@@ -118,10 +118,11 @@
     const taken = takenCourses(state);
     const evaluation = evaluateMajor(state, taken);
     const eligible = eligibility(state, taken);
-    const results = analyze(state, evaluation, eligible);
+    const builder = SRH.store.currentBuilder(state);
+    const results = analyze(state, evaluation, eligible, builder);
     const p = ensurePanel();
     p.setVisible(true);
-    p.render({ state, page, results, evaluation, eligible, saving: { job, stage: SRH.saver.stage(), scheduleName: page.kind === 'addSearch' ? SRH.saver.scheduleName() : null } });
+    p.render({ state, page, results, evaluation, eligible, builder, saving: { job, stage: SRH.saver.stage(), scheduleName: page.kind === 'addSearch' ? SRH.saver.scheduleName() : null } });
     const problems = results ? results.filter((r) => r.state === 'missing' || r.state === 'at-risk').length : 0;
     if (problems > lastProblems) p.expand(); // open by itself when something new needs attention
     lastProblems = problems;

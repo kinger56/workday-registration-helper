@@ -8,7 +8,7 @@
     :host { all: initial; }
     /* Open: below Workday's top bar. Closed: a small tab on the right edge, halfway down,
        so it never covers the OK / Cancel buttons at the bottom of Workday's forms. */
-    .panel { position: fixed; right: 16px; top: 72px; z-index: 2147483000; width: 360px;
+    .panel { position: fixed; right: 16px; top: 72px; z-index: 2147483000; width: 380px;
       max-height: calc(100vh - 96px); display: flex; flex-direction: column; background: #fff; color: #1f2328;
       border: 1px solid #d0d7de; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.18);
       font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -88,6 +88,33 @@
     .row-buttons { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
     button.primary { background: #9e1b32; color: #fff; border-color: #9e1b32; }
     button.primary:hover { background: #7f1528; }
+    .tabs { display: flex; border-bottom: 1px solid #d0d7de; margin: -10px -12px 10px; background: #f6f8fa; }
+    .tabs button { flex: 1; border: 0; border-radius: 0; background: none; padding: 8px 4px; font-size: 12px; font-weight: 600;
+      color: #57606a; border-bottom: 2px solid transparent; }
+    .tabs button.on { color: #9e1b32; border-bottom-color: #9e1b32; background: #fff; }
+    .tabs .count { background: #cf222e; color: #fff; border-radius: 8px; padding: 0 5px; margin-left: 4px; font-size: 10px; }
+    .steps { display: flex; gap: 4px; margin-bottom: 10px; }
+    .steps button { flex: 1; font-size: 10px; padding: 4px 2px; line-height: 1.2; border-radius: 6px; color: #57606a; }
+    .steps button b { display: block; font-size: 13px; }
+    .steps button.on { background: #9e1b32; color: #fff; border-color: #9e1b32; }
+    .steps button.past { background: #dafbe1; color: #116329; border-color: #b4e5c0; }
+    h2 { font-size: 14px; margin: 0 0 4px; }
+    .lead { color: #1f2328; font-size: 12px; margin: 0 0 10px; }
+    .nav { display: flex; justify-content: space-between; margin-top: 12px; }
+    .nav button { font-size: 12px; padding: 3px 12px; }
+    .card { border: 1px solid #d0d7de; border-radius: 6px; padding: 6px 8px; margin-top: 6px; background: #fff; }
+    .card .line { align-items: center; }
+    .grow { flex: 1; }
+    .tag { font-size: 10px; background: #ddf4ff; color: #0969da; border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+    .plan-row { display: flex; align-items: center; gap: 8px; border: 1px solid #d0d7de; border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
+    .plan-row.on { border-color: #9e1b32; background: #fff5f6; }
+    .problem { border: 1px solid #d0d7de; border-left: 4px solid #cf222e; border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; }
+    .problem.at-risk { border-left-color: #d4a72c; }
+    .problem h3 { margin: 0 0 2px; font-size: 13px; }
+    .good { color: #116329; background: #dafbe1; border-radius: 6px; padding: 6px 8px; font-size: 12px; margin: 0 0 8px; }
+    .big { font-size: 13px; padding: 6px 12px; margin-top: 6px; }
+    ol.how { margin: 4px 0 8px; padding-left: 18px; font-size: 12px; }
+    ol.how li { margin-bottom: 4px; }
     footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px;
       color: #57606a; font-size: 11px; }
   `;
@@ -125,54 +152,51 @@
     }, 'Copy');
   }
 
-  function sectionLine(s) {
-    const seats = typeof s.seatsLeft === 'number' && s.status !== 'Waitlist'
-      ? h('span', { class: `seats${s.seatsLeft <= 3 ? ' low' : ''}` }, `${s.seatsLeft} seat${s.seatsLeft === 1 ? '' : 's'}`)
-      : null;
-    const flag = s.status && s.status !== 'Open' ? h('span', { class: 'seats low' }, s.status) : null;
-    const when = SRH.hasNoTime(s)
-      ? h('span', { class: 'warn-text' }, 'No meeting time listed')
-      : SRH.describeMeetings(s);
-    const seen = SRH.isStale(s)
-      ? h('span', { class: 'warn-text' }, `seen ${ago(s.seenAt)}, check again`)
-      : `seen ${ago(s.seenAt)}`;
-    const toward = SRH.countsToward(currentEvaluation, s.course);
-    return h('div', null,
-      h('div', { class: 'line' }, h('code', null, `${s.course}-${s.section}`), h('span', { class: 'meta' }, s.format), seats, flag),
-      h('div', { class: 'meta' }, when, s.instructor ? ` · ${s.instructor}` : '', ' · ', seen),
-      toward.length ? h('div', { class: 'counts' }, `Counts toward: ${toward.join('; ')}`) : null
-    );
-  }
-
-  function optionSummary(option) {
-    if (option.prefIssues && option.prefIssues.length) {
-      return h('span', { class: 'issue' }, `Nothing fits your preferences; this one ${option.prefIssues.join(', ')}`);
-    }
-    if (option.waitlist) return 'Waitlist only';
-    if (option.noTime) return 'No time conflict on paper, but check when it actually meets';
-    if (option.stale) return 'Fit your schedule when last seen. Reopen the search to confirm seats';
-    return 'Fits your schedule';
-  }
-
-  function optionBlock(option) {
-    const label = option.sections.map((s) => `${s.course}-${s.section}`).join(' + ');
-    return h('div', { class: 'option' },
-      option.sections.map(sectionLine),
-      h('div', { class: 'line' }, h('span', { class: 'meta' }, optionSummary(option)), addButton(option.sections), copyButton(label))
-    );
-  }
-
   // Callbacks from create(), used by the blocks below.
   let actions = {};
-  let builderIds = new Set();
+  let builderIds = new Set(); // sections in the new schedule
+  let builderNow = null; // the new schedule: { key, period, sectionIds, edited }
 
-  function addButton(sections) {
+  const labelOf = (sections) => sections.map((s) => `${s.course}-${s.section}`).join(' + ');
+
+  // "MWF 1:00 PM · Th 8:00 AM"
+  function whenText(sections) {
+    return sections.map((s) => (SRH.hasNoTime(s)
+      ? 'time not listed'
+      : s.meetings.map((m) => `${m.days.join('')} ${SRH.formatClock(m.start)}–${SRH.formatClock(m.end)}`).join(', '))).join(' · ');
+  }
+
+  // Put these sections in the new schedule, in place of `replaces` (or their own course).
+  function swapButton(sections, replaces) {
     const inBuilder = sections.every((s) => builderIds.has(s.id));
+    if (inBuilder) return h('span', { class: 'tag' }, '✓ In your new schedule');
     return h('button', {
-      class: inBuilder ? '' : 'primary',
-      title: 'Put these sections in My schedule (replaces this course if it is already there)',
-      onclick: () => actions.onBuilderAdd(sections.map((s) => s.id)),
-    }, inBuilder ? 'In my schedule' : 'Add to my schedule');
+      class: 'primary',
+      title: 'Use this in your new schedule instead',
+      onclick: () => actions.onBuilderAdd(sections.map((s) => s.id), replaces),
+    }, 'Swap in');
+  }
+
+  // One backup: what it is, when it meets, seats, and a Swap in button. Everything else
+  // (instructor, when the seats were seen) is in the tooltip.
+  function backupCard(option, { why, eligibility, replaces } = {}) {
+    const secs = option.sections;
+    const bits = [whenText(secs)];
+    if (option.waitlist) bits.push('waitlist only');
+    else if (typeof option.seatsLeft === 'number') bits.push(`${option.seatsLeft} seat${option.seatsLeft === 1 ? '' : 's'} left`);
+    const tip = secs.map((s) => `${s.course}-${s.section} ${s.format}${s.instructor ? ` · ${s.instructor}` : ''} · seen ${ago(s.seenAt)}`).join('\n');
+    return h('div', { class: 'card', title: tip },
+      h('div', { class: 'line' }, h('code', null, labelOf(secs)), why ? h('span', { class: 'tag' }, why) : '', h('span', { class: 'grow' }), swapButton(secs, replaces)),
+      h('div', { class: 'meta' }, bits.join(' · ')),
+      option.prefIssues && option.prefIssues.length ? h('div', { class: 'meta issue' }, `Doesn't fit your preferences: ${option.prefIssues.join(', ')}`) : '',
+      option.stale ? h('div', { class: 'meta issue' }, `Seats seen ${ago(secs[0].seenAt)}. Reopen the course search to check.`) : '',
+      option.noTime ? h('div', { class: 'meta issue' }, 'No meeting time listed: check when it really meets.') : '',
+      eligibility && eligibility.state === 'check' ? h('div', { class: 'meta issue' }, eligibility.reason) : '');
+  }
+
+  // Same as swapButton, for a section list on the course search page.
+  function addButton(sections) {
+    return swapButton(sections);
   }
 
   // ---- My schedule: every class picked so far, on one week view ----
@@ -207,30 +231,12 @@
     return grid;
   }
 
-  let builderOpen = null;
-
   // Where the student is in Workday decides what "Add to a Workday saved schedule" does.
   let savingContext = { job: null, stage: null, scheduleName: null };
 
   function savedSchedulesLink() {
     const tenant = location.pathname.split('/').filter(Boolean)[0] || '';
     return `${location.origin}/${tenant}/d/search.htmld?q=View%20My%20Saved%20Schedules`;
-  }
-
-  function saveControls(sections) {
-    const job = savingContext.job;
-    if (job && job.state === 'running') return null; // progress shows above
-    if (savingContext.stage === 'search') {
-      return h('button', { class: 'primary', onclick: () => actions.onSaveToWorkday(sections) },
-        `Add all to "${savingContext.scheduleName || 'this saved schedule'}"`);
-    }
-    const help = h('details', { class: 'hidden-list' },
-      h('summary', null, 'Add to a Workday saved schedule'),
-      h('div', { class: 'note small' },
-        '1. Open ', h('a', { href: savedSchedulesLink() }, 'View My Saved Schedules'),
-        '. 2. On the schedule you want, choose Actions → Add Course Sections. 3. Come back to this panel and click "Add all". ',
-        'For a new saved schedule, open any section in Workday, click Add to Saved Schedule and choose Create.'));
-    return help;
   }
 
   // Progress of putting My schedule into a Workday saved schedule.
@@ -266,114 +272,46 @@
     return wrap;
   }
 
-  function builderBlock(state, courseData) {
-    const b = state.builder;
-    const sections = b ? b.sectionIds.map((id) => state.sections[id]).filter(Boolean) : [];
-    const wrap = h('details', { class: 'builder' });
-    wrap.open = builderOpen == null ? sections.length > 0 : builderOpen;
-    wrap.addEventListener('toggle', () => { builderOpen = wrap.open; });
+  // ---- one class that needs fixing, with its backups ----
+  function problemBlock(r, changed) {
+    const block = h('div', { class: `problem ${r.state}` });
+    const what = r.state === 'missing'
+      ? "didn't register"
+      : r.planSections.filter((s) => s.status && s.status !== 'Open').map((s) => `${s.course}-${s.section} is ${s.status.toLowerCase()}`).join(', ');
+    block.append(h('h3', null, `${r.course} `, h('span', { class: 'meta' }, r.title)), h('div', { class: 'warn-text meta' }, what));
 
-    const courses = [...new Set(sections.map((s) => s.course))];
-    const { total } = unitsFor(sections, courseData);
-    wrap.append(h('summary', null, sections.length
-      ? `My schedule (${b.period}): ${courses.length} class${courses.length === 1 ? '' : 'es'}${total ? `, ${total} units` : ''}`
-      : 'My schedule: empty'));
-
-    const plans = Object.entries(state.plans).sort((x, y) => y[1].seenAt - x[1].seenAt);
-    if (!sections.length) {
-      wrap.append(h('p', { class: 'note small' },
-        'Put your whole schedule together here: click "Add to my schedule" on any suggestion, or start from a saved schedule.'));
-      if (plans.length) wrap.append(startFromPlan(plans));
-      return wrap;
+    if (changed) {
+      block.append(h('p', { class: 'good' }, `You picked ${labelOf(changed)}. Register for it in Workday, or save it in step 4.`));
+      return block;
     }
 
-    const clashing = new Set();
-    for (const x of sections) for (const y of sections) {
-      if (x.id < y.id && x.course !== y.course && SRH.sectionsConflict(x, y)) { clashing.add(x.id); clashing.add(y.id); }
-    }
-    const colorOf = (course) => COLORS[courses.indexOf(course) % COLORS.length];
-    wrap.append(weekView(sections, clashing, colorOf));
-    if (clashing.size) wrap.append(h('p', { class: 'note warn' }, 'Two classes overlap (outlined in red).'));
-    const noTime = sections.filter(SRH.hasNoTime);
-    if (noTime.length) wrap.append(h('p', { class: 'note small' }, `No meeting time listed: ${noTime.map((s) => `${s.course}-${s.section}`).join(', ')}`));
-
-    for (const course of courses) {
-      const mine = sections.filter((s) => s.course === course);
-      const closed = mine.filter((s) => s.status === 'Closed' || s.status === 'Waitlist');
-      wrap.append(h('div', { class: 'pick' },
-        h('span', { class: 'dot', style: `background:${colorOf(course)}` }),
-        h('div', { class: 'grow' },
-          h('div', null, h('code', null, mine.map((s) => `${s.course}-${s.section}`).join(' + ')), ' ', h('span', { class: 'meta' }, mine[0].title)),
-          closed.length ? h('div', { class: 'warn-text meta' }, closed.map((s) => `${s.course}-${s.section} is ${s.status}`).join(', ')) : null),
-        h('button', { title: 'Remove from My schedule', onclick: () => actions.onBuilderRemove(course) }, '×')));
-    }
-    const units = unitsNote('Total', sections, courseData, state.prefs);
-    if (units) wrap.append(units);
-
-    wrap.append(h('div', { class: 'row-buttons' },
-      copyButton(sections.map((s) => `${s.course}-${s.section}`).join(', ')),
-      h('button', { onclick: () => actions.onBuilderClear() }, 'Start over')));
-    const save = saveControls(sections);
-    if (save) wrap.append(save);
-    if (plans.length) wrap.append(startFromPlan(plans, true));
-    return wrap;
-  }
-
-  function startFromPlan(plans, replace) {
-    const select = h('select', { style: 'margin:6px 0 0' },
-      h('option', { value: '' }, replace ? 'Replace with a saved schedule…' : 'Start from a saved schedule…'),
-      plans.map(([key, p]) => h('option', { value: key }, `${p.name} (${p.period})`)));
-    select.addEventListener('change', () => select.value && actions.onBuilderFromPlan(select.value));
-    return select;
-  }
-
-  const STATE_LABEL = { missing: 'Missing', 'at-risk': 'At risk', ok: 'Open', registered: 'Registered' };
-
-  function courseBlock(r) {
-    const block = h('div', { class: `course ${r.state}` },
-      h('h3', null, h('span', { class: 'state' }, STATE_LABEL[r.state]), h('span', { class: 'code' }, r.course), h('span', { class: 'title' }, r.title))
-    );
-    if (r.state === 'ok' || r.state === 'registered') return block;
-
-    const why = r.state === 'missing'
-      ? 'Not in your registered classes. Backups that fit around what you got:'
-      : `${r.planSections.filter((s) => s.status && s.status !== 'Open').map((s) => `${s.course}-${s.section} is ${s.status}`).join(', ')}. Backups that fit the rest of this plan:`;
-    block.append(h('p', { class: 'note' }, why));
-
-    if (r.options.length) {
-      block.append(...r.options.map(optionBlock));
-      if (r.options.outsidePrefs) {
-        const n = r.options.outsidePrefs;
-        block.append(h('p', { class: 'note small' },
-          `${n} more combination${n === 1 ? '' : 's'} left out because ${n === 1 ? "it doesn't" : "they don't"} fit your preferences.`));
+    const backups = [
+      ...r.options.map((option) => ({ option })),
+      ...(r.reqOptions || []).map((t) => ({ option: t.option, why: 'other class, same requirement', eligibility: t.eligibility, replaces: r.course })),
+      ...(r.tagOptions || []).map((t) => ({ option: t.option, why: `other class, ${t.sharedTags[0].split('::').pop().trim()}`, eligibility: t.eligibility, replaces: r.course })),
+    ];
+    if (backups.length) {
+      block.append(h('div', { class: 'meta' }, 'Pick one to swap in. All of these fit the rest of your week:'));
+      block.append(...backups.slice(0, 3).map((b) => backupCard(b.option, b)));
+      if (backups.length > 3) {
+        const more = h('details', { class: 'hidden-list' }, h('summary', null, `${backups.length - 3} more`));
+        more.append(...backups.slice(3).map((b) => backupCard(b.option, b)));
+        block.append(more);
       }
       if (r.options.some((o) => o.sections.length > 1)) {
-        block.append(h('p', { class: 'note small' },
-          'Some courses require a specific lab with each lecture. Workday checks this when you register, so if it refuses a pair, try the next one.'));
+        block.append(h('p', { class: 'note small' }, 'If Workday refuses a lecture + lab pair when you register, try the next one.'));
       }
-    }
-    else if (!r.seenOtherSections) {
+    } else if (!r.seenOtherSections) {
       block.append(h('p', { class: 'note' },
-        `I haven't seen other ${r.course} sections yet. Open ${catalogName} for this term and search "${r.course}", then come back.`));
+        `To find backups, open ${catalogName} for this term, search "${r.course}", then come back.`));
     } else if (r.fullFormats && r.fullFormats.length) {
-      const which = r.fullFormats.map((f) => f.toLowerCase()).join(' and ');
       block.append(h('p', { class: 'note' },
-        `Every ${r.course} ${which} section is closed right now. Join a waitlist or ask the department about adding you${r.tagOptions && r.tagOptions.length ? ', or pick a course below' : ''}.`));
+        `Every ${r.course} ${r.fullFormats.map((f) => f.toLowerCase()).join(' and ')} section is closed. Join a waitlist or ask the department.`));
     } else block.append(h('p', { class: 'note' }, `The open ${r.course} sections all clash with your other classes.`));
-
-    if (r.reqOptions && r.reqOptions.length) {
-      block.append(h('h4', null, 'Other courses that fill the same major requirement'));
-      for (const t of r.reqOptions) {
-        block.append(h('div', { class: 'meta' }, `${t.course} – ${t.title} (${t.requirement})`), checkNote(t), optionBlock(t.option));
-      }
+    if (r.options.outsidePrefs) {
+      block.append(h('p', { class: 'note small' }, `${r.options.outsidePrefs} more left out because they don't fit your preferences.`));
     }
-    if (r.tagOptions && r.tagOptions.length) {
-      block.append(h('h4', null, 'Other courses with the same requirement tag'));
-      for (const t of r.tagOptions) {
-        block.append(h('div', { class: 'meta' }, `${t.course} – ${t.title} (${t.sharedTags.join(', ')})`), checkNote(t), optionBlock(t.option));
-      }
-    }
-    if (r.hidden && r.hidden.length) block.append(hiddenList(r.hidden, 'backup'));
+    if (r.hidden && r.hidden.length) block.append(hiddenList(r.hidden, 'class'));
     return block;
   }
 
@@ -384,20 +322,18 @@
       : ''; // Element.append would print null
   }
 
-  // The best sections of `course` that fit around My schedule, with an Add button.
+  // The best sections of `course` that fit around the new schedule, with a Swap in button.
   function bestFit(course, state) {
     const known = Object.values(state.sections);
     const mine = known.filter((s) => s.course === course);
     if (!mine.length) return null;
     const period = mine[mine.length - 1].period;
-    const b = state.builder && state.builder.period === period ? state.builder : null;
+    const b = builderNow && builderNow.period === period ? builderNow : null;
     const fixed = b ? b.sectionIds.map((id) => state.sections[id]).filter((s) => s && s.course !== course) : [];
     const formats = [...new Set(mine.filter((s) => s.period === period).map((s) => s.format))];
     const [best] = SRH.findCourseOptions({ course, period, formats, known, fixed, limit: 1, prefs: state.prefs });
-    if (!best) return h('div', { class: 'meta warn-text' }, b ? 'No open sections fit My schedule' : 'No open sections seen');
-    return h('div', { class: 'line' },
-      h('span', { class: 'meta' }, `${b ? 'Fits My schedule' : 'Best pick'}: ${best.sections.map((s) => `${s.course}-${s.section} ${SRH.describeMeetings(s)}`).join(' + ')}`),
-      addButton(best.sections));
+    if (!best) return h('div', { class: 'meta warn-text' }, b ? 'No open sections fit your new schedule' : 'No open sections seen');
+    return backupCard(best, { why: b ? 'fits your week' : 'best pick' });
   }
 
   // Classes left out because the student can't take them (yet), with the reason.
@@ -409,7 +345,7 @@
   }
 
   let currentEvaluation = null; // the student's major progress, for "Counts toward" labels
-  let majorOpen = false; // keep the major section open across re-draws
+  let majorOpen = true; // keep the major section open across re-draws
 
   const REQ_LABEL = { done: 'Done', 'on-track': 'On track', missing: 'Needed', manual: 'Check' };
 
@@ -510,7 +446,7 @@
   }
 
   // "Your preferences": a few questions that shape the suggestions. Open until answered.
-  let prefsOpen = null; // null = follow whether they've been answered
+  let prefsSaved = false; // show "Saved" after the Save button
   const YEAR_LABEL = { 'first-year': 'First-year', sophomore: 'Sophomore', junior: 'Junior', senior: 'Senior' };
   const DAYS = [['M', 'Mon'], ['T', 'Tue'], ['W', 'Wed'], ['Th', 'Thu'], ['F', 'Fri']];
   // Time choices are the real start and end times of classes seen so far, so every
@@ -547,10 +483,8 @@
 
   function prefsBlock(state, onSavePrefs) {
     const p = state.prefs || {};
-    const wrap = h('details', { class: 'prefs' });
-    wrap.open = prefsOpen == null ? !state.prefs : prefsOpen;
-    wrap.addEventListener('toggle', () => { prefsOpen = wrap.open; });
-    wrap.append(h('summary', null, prefsSummary(state.prefs)));
+    const wrap = h('div', null, h('h2', null, 'Your preferences'),
+      h('p', { class: 'lead' }, 'Backups are picked to fit these. Your year is used for class-standing prerequisites.'));
 
     const select = (value, options) => {
       const el = h('select', null, options.map(([v, label]) => {
@@ -579,7 +513,7 @@
         latest: num(latest),
         daysOff: dayBoxes.map((l) => l.firstChild).filter((b) => b.checked).map((b) => b.value),
       });
-      prefsOpen = false;
+      prefsSaved = true;
     };
 
     wrap.append(h('div', { class: 'form' },
@@ -590,8 +524,8 @@
       h('span', null, 'Days off'), h('div', { class: 'days' }, dayBoxes),
       h('button', { class: 'save', onclick: save }, 'Save')
     ));
-    wrap.append(h('p', { class: 'note small' },
-      'Your year is used for class-standing prerequisites. Backups outside your times or days are left out unless nothing else fits.'));
+    if (prefsSaved) wrap.append(h('p', { class: 'good' }, `Saved. ${prefsSummary(state.prefs).replace('Your preferences: ', '')}`));
+    wrap.append(h('p', { class: 'note small' }, "Backups outside your times or days are left out unless nothing else fits."));
     return wrap;
   }
 
@@ -626,9 +560,15 @@
   // The course-search report that shows a table with seats at this school.
   let catalogName = 'Find Course Sections';
 
-  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderFromPlan, onBuilderClear, onSaveToWorkday, onStopSaving, onDismissSaving, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
+  // ---- tabs and the four steps ----
+  const STEPS = ['Pick a plan', 'Fix problems', 'Check your week', 'Save to Workday'];
+  let tab = 'schedule';
+  let step = null; // null = choose automatically
+  let stepFor = null; // the new schedule the chosen step belongs to
+
+  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
     if (school && school.catalogReports.length) catalogName = school.catalogReports[0];
-    actions = { onBuilderAdd, onBuilderRemove, onBuilderFromPlan, onBuilderClear, onSaveToWorkday, onStopSaving, onDismissSaving };
+    actions = { onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving };
     const host = document.createElement('srh-panel');
     const shadow = host.attachShadow({ mode: 'open' });
     shadow.append(h('style', null, CSS));
@@ -665,23 +605,46 @@
       else panel.classList.toggle('collapsed');
     });
 
-    function render({ state, page, results, evaluation, eligible, saving }) {
+    let last = null; // the last render's arguments, to redraw when a tab or step changes
+    const go = (change) => { change(); if (last) render(last); };
+
+    function render(args) {
+      last = args;
+      const { state, page, results, evaluation, eligible, builder, saving } = args;
       currentEvaluation = evaluation || null;
       savingContext = saving || { job: null, stage: null, scheduleName: null };
-      body.replaceChildren();
-      const progress = savingBlock();
-      if (progress) body.append(progress);
-      if (savingContext.stage === 'search' && !(state.builder && state.builder.sectionIds.length)) {
-        body.append(h('p', { class: 'note' }, 'Build My schedule first (add classes from suggestions or a saved schedule), then come back here to add it all at once.'));
+      builderNow = builder || null;
+      builderIds = new Set(builder ? builder.sectionIds : []);
+      const plan = builder ? state.plans[builder.key] : null;
+      const builderSections = builder ? builder.sectionIds.map((id) => state.sections[id]).filter(Boolean) : [];
+      const original = new Set(plan ? plan.sectionIds : []);
+      // Courses whose sections the student swapped, e.g. PHYS 31 -> [31-4, 31-15].
+      const changed = new Map();
+      for (const sec of builderSections) {
+        if (!original.has(sec.id)) changed.set(sec.course, (changed.get(sec.course) || []).concat(sec));
       }
-      builderIds = new Set(state.builder ? state.builder.sectionIds : []);
-      body.append(prefsBlock(state, onSavePrefs));
-      body.append(builderBlock(state, courseData));
-      body.append(majorBlock({ state, evaluation, programs, onSelectProgram, onAddCredit, onRemoveCredit }));
-      const plans = Object.entries(state.plans).sort((a, b) => b[1].seenAt - a[1].seenAt);
-      const problems = results ? results.filter((r) => r.state === 'missing' || r.state === 'at-risk').length : 0;
-      badge.textContent = problems;
-      badge.hidden = problems === 0;
+      const problems = (results || []).filter((r) => (r.state === 'missing' || r.state === 'at-risk') && !changed.has(r.course));
+      badge.textContent = problems.length;
+      badge.hidden = problems.length === 0;
+
+      // Which step: the student's choice, else the first one that needs them.
+      const key = builder ? builder.key : null;
+      if (key !== stepFor) { step = null; stepFor = key; }
+      const job = savingContext.job;
+      const auto = savingContext.stage || (job && job.state === 'running') ? 3
+        : !builder ? 0
+          : problems.length ? 1 : 2;
+      const current = step == null ? auto : step;
+      if (savingContext.stage && tab !== 'schedule' && step == null) tab = 'schedule';
+
+      body.replaceChildren();
+      const tabButton = (id, label, count) => h('button', { class: tab === id ? 'on' : '', onclick: () => go(() => { tab = id; }) },
+        label, count ? h('span', { class: 'count' }, count) : '');
+      const needed = neededOnPage(page, evaluation, eligible, state);
+      body.append(h('div', { class: 'tabs' },
+        tabButton('schedule', 'Schedule', problems.length),
+        tabButton('major', 'Major', needed && page.kind === 'catalog' ? '!' : 0),
+        tabButton('settings', state.prefs ? 'Settings' : 'Settings •')));
 
       if (page.unsupported) {
         body.append(h('p', { class: 'note warn' },
@@ -693,53 +656,137 @@
         body.append(h('p', { class: 'note warn' },
           "I can see a table on this page but couldn't read any classes from it. Workday may have changed its layout, so my suggestions may be out of date until the extension is updated."));
       }
-      const needed = neededOnPage(page, evaluation, eligible, state);
-      if (needed) body.append(needed);
-      if (page.sections.length) {
-        body.append(h('p', { class: 'note' }, `Read ${page.sections.length} section${page.sections.length === 1 ? '' : 's'} from this page.`));
-      }
 
-      if (!plans.length) {
-        body.append(h('p', { class: 'note' },
-          'Open one of your saved schedules (View My Saved Schedules → click its name) and I will check it.'));
+      if (tab === 'major') {
+        body.append(majorBlock({ state, evaluation, programs, onSelectProgram, onAddCredit, onRemoveCredit }));
+        if (needed) body.append(needed);
+        else if (page.kind !== 'catalog') body.append(h('p', { class: 'note small' }, `Open ${catalogName} to see which classes there count toward your major.`));
+      } else if (tab === 'settings') {
+        body.append(prefsBlock(state, onSavePrefs));
+        body.append(h('p', { class: 'note small' }, school && school.known
+          ? `School: ${school.name}`
+          : `School: ${school ? school.tenant : 'unknown'} (no school settings yet, using the general rules)`));
+        body.append(h('footer', null,
+          h('span', null, 'Only reads the pages you open. Never registers you.'),
+          h('button', { onclick: onClear }, 'Clear data')));
       } else {
-        const select = h('select', { onchange: (e) => onSelectPlan(e.target.value) },
-          plans.map(([key, p]) => {
-            const opt = h('option', { value: key }, `${p.name} (${p.period})`);
-            if (key === state.activePlan) opt.selected = true;
-            return opt;
-          })
-        );
-        body.append(select);
-        const plan = state.plans[state.activePlan];
-        const reg = plan && state.registered[plan.period];
-        const planSections = plan ? plan.sectionIds.map((id) => state.sections[id]).filter(Boolean) : [];
-        const regSections = reg ? reg.sectionIds.map((id) => state.sections[id]).filter(Boolean) : [];
-        const regCount = new Set(regSections.filter((s) => s.registration === 'Registered').map((s) => s.course)).size;
-        let modeNote;
-        if (reg && SRH.registrationDone(planSections, regSections)) {
-          modeNote = `Compared with your registered classes (seen ${ago(reg.seenAt)}).`;
-        } else if (regCount) {
-          modeNote = `You're registered for ${regCount} class${regCount === 1 ? '' : 'es'} this term but haven't registered from this plan yet, so I'm checking it as a plan. Classes you already have count as busy times.`;
-        } else {
-          modeNote = 'Not registered yet for this term, as far as I know. After registering, open View My Courses and I will look for anything missing.';
-        }
-        body.append(h('p', { class: 'note' }, modeNote));
-        const afterReg = reg && SRH.registrationDone(planSections, regSections);
-        const units = afterReg
-          ? unitsNote('Registered', regSections.filter((s) => s.registration === 'Registered'), courseData, state.prefs)
-          : unitsNote('This plan', planSections, courseData, state.prefs);
-        if (units) body.append(units);
-        if (results && results.length) body.append(...results.map(courseBlock));
-      }
+        body.append(h('div', { class: 'steps' }, STEPS.map((label, i) => h('button', {
+          class: i === current ? 'on' : i < current ? 'past' : '',
+          onclick: () => go(() => { step = i; }),
+        }, h('b', null, String(i + 1)), label))));
+        const nav = (back, next, nextLabel = 'Next') => h('div', { class: 'nav' },
+          back ? h('button', { onclick: () => go(() => { step = current - 1; }) }, 'Back') : h('span'),
+          next ? h('button', { class: 'primary', onclick: () => go(() => { step = current + 1; }) }, nextLabel) : h('span'));
 
-      body.append(h('p', { class: 'note small' }, school && school.known
-        ? `School: ${school.name}`
-        : `School: ${school ? school.tenant : 'unknown'} (no school settings yet, using the general rules)`));
-      body.append(h('footer', null,
-        h('span', null, 'Only reads pages you open. You register yourself.'),
-        h('button', { onclick: onClear }, 'Clear data')
-      ));
+        if (current === 0) {
+          body.append(h('h2', null, 'Which saved schedule are you registering with?'),
+            h('p', { class: 'lead' }, "I'll make a copy here called your new schedule. You fix it in the next steps. Your saved schedule in Workday doesn't change until step 4."));
+          const plans = Object.entries(state.plans).sort((a, b) => b[1].seenAt - a[1].seenAt);
+          if (!plans.length) {
+            body.append(h('ol', { class: 'how' },
+              h('li', null, 'Open ', h('a', { href: savedSchedulesLink() }, 'View My Saved Schedules'), ' in Workday.'),
+              h('li', null, "Click a saved schedule's name. It shows up here.")));
+          }
+          for (const [k, p] of plans) {
+            const on = builder && builder.key === k;
+            body.append(h('div', { class: `plan-row${on ? ' on' : ''}` },
+              h('div', { class: 'grow' }, h('strong', null, p.name), h('div', { class: 'meta' }, `${p.period} · ${new Set(p.sectionIds.map((id) => (state.sections[id] || {}).course)).size} classes`)),
+              on ? h('span', { class: 'tag' }, '✓ Using') : h('button', { onclick: () => onSelectPlan(k) }, 'Use this')));
+          }
+          if (!state.prefs) {
+            body.append(h('p', { class: 'note warn' }, 'Tip: tell me your year, units and times in ',
+              h('a', { href: '#', onclick: (e) => { e.preventDefault(); go(() => { tab = 'settings'; }); } }, 'Settings'), ' so backups fit you.'));
+          }
+          body.append(nav(false, !!builder));
+        } else if (current === 1) {
+          body.append(h('h2', null, problems.length ? `${problems.length} class${problems.length === 1 ? '' : 'es'} to fix` : 'Nothing to fix'));
+          const reg = builder && state.registered[builder.period];
+          const regSections = reg ? reg.sectionIds.map((id) => state.sections[id]).filter(Boolean) : [];
+          const after = reg && SRH.registrationDone(builderSections, regSections);
+          body.append(h('p', { class: 'lead' }, after
+            ? 'Compared with what you registered for (View My Courses). Swap in a backup for anything that didn’t register.'
+            : 'Classes in your plan that are closed or waitlisted. Swap in a backup so registration goes smoothly.'));
+          if (!problems.length) body.append(h('p', { class: 'good' }, after ? '✓ Everything in this plan registered or has a backup.' : '✓ Every class in your new schedule is open.'));
+          body.append(...problems.map((r) => problemBlock(r)));
+          const fixedAfterReg = (results || []).filter((r) => r.state === 'missing' && changed.has(r.course));
+          body.append(...fixedAfterReg.map((r) => problemBlock(r, changed.get(r.course))));
+          if (changed.size) {
+            body.append(h('div', { class: 'card' }, h('strong', null, 'Your changes'),
+              [...changed].map(([course, secs]) => h('div', { class: 'meta' }, `${course}: now ${labelOf(secs)}`)),
+              h('div', { class: 'line' }, h('span', { class: 'grow' }), h('button', { onclick: () => actions.onBuilderReset() }, 'Undo all changes'))));
+          }
+          if (!reg) body.append(h('p', { class: 'note small' }, 'After registering, open View My Courses and I’ll find anything that didn’t register.'));
+          body.append(nav(true, true));
+        } else if (current === 2) {
+          body.append(h('h2', null, 'Your new schedule'));
+          if (!builderSections.length) {
+            body.append(h('p', { class: 'lead' }, 'Pick a saved schedule in step 1 first.'));
+          } else {
+            const courses = [...new Set(builderSections.map((x) => x.course))];
+            const colorOf = (course) => COLORS[courses.indexOf(course) % COLORS.length];
+            const clashing = new Set();
+            for (const x of builderSections) for (const y of builderSections) {
+              if (x.id < y.id && x.course !== y.course && SRH.sectionsConflict(x, y)) { clashing.add(x.id); clashing.add(y.id); }
+            }
+            body.append(weekView(builderSections, clashing, colorOf));
+            if (clashing.size) body.append(h('p', { class: 'note warn' }, 'Two classes overlap (outlined in red).'));
+            for (const course of courses) {
+              const mine = builderSections.filter((x) => x.course === course);
+              const closed = mine.filter((x) => x.status === 'Closed' || x.status === 'Waitlist');
+              body.append(h('div', { class: 'pick' },
+                h('span', { class: 'dot', style: `background:${colorOf(course)}` }),
+                h('div', { class: 'grow' },
+                  h('div', null, h('code', null, labelOf(mine)), changed.has(course) ? h('span', { class: 'tag' }, 'swapped in') : ''),
+                  h('div', { class: 'meta' }, mine[0].title),
+                  closed.length ? h('div', { class: 'warn-text meta' }, closed.map((x) => `${x.course}-${x.section} is ${x.status}`).join(', ')) : ''),
+                h('button', { title: 'Take this class out of your new schedule', onclick: () => actions.onBuilderRemove(course) }, '×')));
+            }
+            const units = unitsNote('Total', builderSections, courseData, state.prefs);
+            if (units) body.append(units);
+          }
+          body.append(nav(true, builderSections.length > 0, 'Looks good'));
+        } else {
+          body.append(h('h2', null, 'Save to Workday'));
+          const progress = savingBlock();
+          if (progress) body.append(progress);
+          const after = builder && state.registered[builder.period] &&
+            SRH.registrationDone(builderSections, state.registered[builder.period].sectionIds.map((id) => state.sections[id]).filter(Boolean));
+          if (!job || job.state !== 'running') {
+            if (after && changed.size) {
+              body.append(h('p', { class: 'lead' }, 'You’ve already registered, so you can register for your swapped-in classes directly in Workday:'),
+                ...[...changed].map(([, secs]) => h('div', { class: 'line' }, h('code', null, labelOf(secs)), copyButton(labelOf(secs)))),
+                h('p', { class: 'note small' }, 'Or save them to a saved schedule below and register from there.'));
+            }
+            if (savingContext.stage === 'search') {
+              const name = savingContext.scheduleName || 'this saved schedule';
+              const sameAsPlan = plan && plan.name === name;
+              const toAdd = sameAsPlan ? builderSections.filter((x) => changed.has(x.course)) : builderSections;
+              const count = new Set(toAdd.map((x) => x.course)).size;
+              if (!count) {
+                body.append(h('p', { class: 'good' }, `✓ "${name}" already has everything in your new schedule.`));
+              } else {
+                body.append(h('p', { class: 'lead' }, sameAsPlan
+                  ? `This is your plan "${name}". I'll add the ${count} class${count === 1 ? '' : 'es'} you swapped in. Remove the old sections there afterwards with Actions → Edit.`
+                  : `I'll add the ${count} classes in your new schedule to "${name}", one at a time, the same way you would. Workday checks each one; anything it refuses is listed here. Nothing gets registered.`),
+                h('button', { class: 'primary big', onclick: () => actions.onSaveToWorkday(toAdd) }, `Add ${count} class${count === 1 ? '' : 'es'} to "${name}"`));
+              }
+            } else if (savingContext.stage === 'choose' || savingContext.stage === 'saved') {
+              body.append(h('p', { class: 'lead' }, 'Finish or cancel what’s open in Workday, then click Add Course Sections to come back to the search page.'));
+            } else {
+              body.append(h('p', { class: 'lead' }, 'Your new schedule only lives in this panel. To register from it, put it into a Workday saved schedule:'),
+                h('ol', { class: 'how' },
+                  h('li', null, 'Open ', h('a', { href: savedSchedulesLink() }, 'View My Saved Schedules'), '.'),
+                  h('li', null, 'Next to the saved schedule you want to fill, click ', h('strong', null, 'Actions → Add Course Sections'), '.'),
+                  h('li', null, 'An ', h('strong', null, 'Add'), ' button appears right here. Click it and I add every class for you.')),
+                h('p', { class: 'note small' }, plan
+                  ? `Using "${plan.name}" itself? Only the classes you swapped in are added.`
+                  : ''),
+                h('p', { class: 'note small' }, 'Want a fresh saved schedule? In Workday, open any section, click Add to Saved Schedule and choose Create, then follow 2 and 3 above.'));
+            }
+          }
+          body.append(nav(true, false));
+        }
+      }
     }
 
     return {
