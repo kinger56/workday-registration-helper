@@ -163,20 +163,39 @@
   }
 
   // The course search's opening form: the term being planned, and the academic level.
+  // What is already chosen in a form field: the text of its selected items only, not the
+  // rest of the page (which can mention the same quarter elsewhere).
+  function chosenIn(labelText) {
+    const input = inputForLabel(labelText);
+    let box = input;
+    for (let i = 0; i < 6 && box; i++) {
+      box = box.parentElement;
+      const picked = box && box.querySelectorAll('[data-automation-id^=selectedItem], [data-automation-id=selectedItemList] [data-automation-id=promptOption]');
+      if (picked && picked.length) return [...picked].map((e) => e.textContent.trim()).join('\n');
+    }
+    return '';
+  }
+
   async function fillCatalogForm(job) {
     const period = await waitFor(() => inputForLabel('Academic Periods'), 10000);
-    const hasPeriod = (document.body.innerText || '').includes(`${job.period} (`);
-    if (!hasPeriod && !(await pickInPrompt(period, job.period, (t) => t.startsWith(`${job.period} (`) || t === job.period))) {
-      throw new Error(`Couldn't choose ${job.period} in Workday's course search.`);
+    if (!period) throw new Error('Couldn\u2019t find the Academic Periods box in Workday\u2019s course search.');
+    // Picking an option that's already chosen would untick it, so check the field first.
+    if (!chosenIn('Academic Periods').includes(job.period)) {
+      if (!(await pickInPrompt(period, job.period, (t) => t.startsWith(`${job.period} (`) || t === job.period))) {
+        throw new Error(`Couldn't choose ${job.period} in Workday's course search.`);
+      }
     }
     if (job.level) {
       const level = inputForLabel('Academic Level');
-      // Picking an option that's already chosen would untick it, so check first.
-      const hasLevel = (document.body.innerText || '').split('\n').some((l) => l.trim() === job.level);
-      if (level && !hasLevel) await pickInPrompt(level, job.level, (t) => t === job.level);
+      if (level && !chosenIn('Academic Level').split('\n').includes(job.level)) {
+        await pickInPrompt(level, job.level, (t) => t === job.level);
+      }
     }
     okButton().click();
-    await waitFor(() => stage() === 'catalog', 20000);
+    const outcome = await waitFor(() => (stage() === 'catalog' ? 'ok' : errors().length ? 'error' : null), 20000);
+    if (outcome !== 'ok') {
+      throw new Error(`Workday's course search didn't accept the term (${errors().map((e) => e.text).join(' ') || 'no answer'}). Choose ${job.period} and ${job.level || 'your level'} there, click OK, then click Continue here.`);
+    }
   }
 
   // View My Saved Schedules: open Add Course Sections for the schedule named job.target.

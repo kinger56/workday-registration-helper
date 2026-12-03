@@ -263,7 +263,8 @@
       if (job.error) wrap.append(h('p', { class: 'note warn' }, job.error));
       wrap.append(h('div', { class: 'row-buttons' }, job.state === 'running'
         ? h('button', { onclick: () => actions.onStopSaving() }, 'Stop')
-        : h('button', { onclick: () => actions.onDismissSaving() }, 'Close')));
+        : [h('button', { class: 'primary', onclick: () => actions.onResumeSaving() }, 'Continue'),
+          h('button', { onclick: () => actions.onDismissSaving() }, 'Close')]));
       return wrap;
     }
     const total = job.items.length;
