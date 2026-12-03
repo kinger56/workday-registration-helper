@@ -26,13 +26,15 @@
     const p = courseParts(code);
     if (!p || p.subject !== String(spec.subject).toUpperCase()) return false;
     if (p.suffix === 'L' && !spec.labs) return false;
+    if ((spec.except || []).includes(p.number)) return false;
     return p.number >= spec.min && p.number <= spec.max;
   }
 
   function specLabel(spec) {
     if (Array.isArray(spec)) return spec.map(specLabel).join(' or ');
     if (typeof spec === 'string') return spec;
-    return `${spec.subject} ${spec.min}–${spec.max}`;
+    const except = spec.except && spec.except.length ? ` (not ${spec.except.join(', ')})` : '';
+    return `${spec.subject} ${spec.min}–${spec.max}${except}`;
   }
 
   // How far along a course is. "credit" = AP/transfer credit the student marked.
@@ -63,7 +65,7 @@
   // fixed lists first, then short choices, then number ranges.
   function claimOrder(req) {
     if (req.manual) return 3;
-    if (req.all) return 0;
+    if (req.all || req.options) return 0;
     return (req.from || []).some((s) => !Array.isArray(s) && typeof s === 'object') ? 2 : 1;
   }
 
@@ -76,10 +78,35 @@
   // A course is used for at most one requirement (CSEN 122 can't be both core and elective).
   function evaluateProgram(program, taken) {
     const used = new Set();
-    const claim = (spec) => {
-      const hit = taken.find((t) => !used.has(t.course) && specMatches(spec, t.course));
-      if (hit) used.add(hit.course);
+    // shared: the Bulletin lets this requirement reuse a course that counts elsewhere.
+    const claim = (spec, shared) => {
+      const hit = taken.find((t) => (shared || !used.has(t.course)) && specMatches(spec, t.course));
+      if (hit && !shared) used.add(hit.course);
       return hit || null;
+    };
+    // For "options" (complete one of several course sets), pick the set closest to done
+    // without claiming anything, then claim that set.
+    const bestOption = (options, shared) => {
+      let best = options[0];
+      let bestHits = -1;
+      for (const option of options) {
+        const free = taken.filter((t) => shared || !used.has(t.course));
+        const pool = free.slice();
+        let hits = 0;
+        for (const spec of option) {
+          const i = pool.findIndex((t) => specMatches(spec, t.course));
+          if (i >= 0) {
+            hits += 1;
+            pool.splice(i, 1);
+          }
+        }
+        const score = hits / option.length;
+        if (score > bestHits) {
+          best = option;
+          bestHits = score;
+        }
+      }
+      return best;
     };
 
     const byId = new Map();
@@ -90,11 +117,12 @@
         byId.set(req.id, { ...base, state: 'manual', matched: [], remaining: [], remainingSpecs: [] });
         continue;
       }
-      if (req.all) {
+      if (req.all || req.options) {
+        const list = req.all || bestOption(req.options, req.shared);
         const matched = [];
         const remainingSpecs = [];
-        for (const spec of req.all) {
-          const hit = claim(spec);
+        for (const spec of list) {
+          const hit = claim(spec, req.shared);
           if (hit) matched.push(hit);
           else remainingSpecs.push(spec);
         }
@@ -105,8 +133,8 @@
       const matched = [];
       for (const t of taken) {
         if (matched.length >= need) break;
-        if (!used.has(t.course) && req.from.some((s) => specMatches(s, t.course))) {
-          used.add(t.course);
+        if ((req.shared || !used.has(t.course)) && req.from.some((s) => specMatches(s, t.course))) {
+          if (!req.shared) used.add(t.course);
           matched.push(t);
         }
       }

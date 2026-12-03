@@ -132,13 +132,14 @@ test('every major file is valid and listed in manifest.json', () => {
         assert.ok(r.id && r.label && r.group, `${where}: every requirement needs id, label, group`);
         assert.ok(!reqIds.has(r.id), `${where}: duplicate requirement id ${r.id}`);
         reqIds.add(r.id);
-        const kinds = [!!r.all, !!r.choose, !!r.manual].filter(Boolean).length;
-        assert.equal(kinds, 1, `${where}: ${r.id} must be exactly one of all / choose / manual`);
+        const kinds = [!!r.all, !!r.choose, !!r.manual, !!r.options].filter(Boolean).length;
+        assert.equal(kinds, 1, `${where}: ${r.id} must be exactly one of all / options / choose / manual`);
+        if (r.options) assert.ok(r.options.length >= 2 && r.options.every((o) => Array.isArray(o) && o.length), `${where}: ${r.id} options needs 2+ course sets`);
         if (r.choose) {
           const hasRange = (r.from || []).some((x) => !Array.isArray(x) && typeof x === 'object');
           assert.ok(Array.isArray(r.from) && (hasRange || r.from.length >= r.choose), `${where}: ${r.id} choose needs enough options`);
         }
-        for (const s of (r.all || r.from || []).flat()) {
+        for (const s of (r.all || r.from || (r.options || []).flat() || []).flat()) {
           if (typeof s === 'string') assert.ok(R.courseParts(s), `${where}: ${r.id} bad course "${s}"`);
           else assert.ok(s.subject && Number.isInteger(s.min) && Number.isInteger(s.max), `${where}: ${r.id} bad range`);
         }
@@ -156,4 +157,44 @@ test('major detection prefers the longest name and tolerates a different degree 
   assert.equal(R.detectProgram(progs, 'Mechanical Engineering Major (BS)').id, 'mech');
   assert.equal(R.detectProgram(progs, 'Engineering Major (BS)').id, 'gen');
   assert.equal(R.detectProgram(progs, 'Finance Major (BSC)').id, 'fin');
+});
+
+test('options: complete one of several course sets', () => {
+  const prog = { requirements: [{ id: 'calc', group: 'Math', label: 'MATH 30, 31 or MATH 11, 12, 13', options: [['MATH 30', 'MATH 31'], ['MATH 11', 'MATH 12', 'MATH 13']] }] };
+  const ev = R.evaluateProgram(prog, done('MATH 11', 'MATH 12'));
+  assert.deepEqual(ev.requirements[0].remaining, ['MATH 13'], 'follows the set the student started');
+  assert.equal(R.evaluateProgram(prog, done('MATH 30', 'MATH 31')).requirements[0].state, 'done');
+  assert.deepEqual(R.evaluateProgram(prog, []).requirements[0].remaining, ['MATH 30', 'MATH 31'], 'nothing started: first set');
+});
+
+test('shared: a course the Bulletin lets count twice', () => {
+  const prog = { requirements: [
+    { id: 'core', group: 'Core', label: 'OMIS 40', all: ['OMIS 40'] },
+    { id: 'stats', group: 'Major', label: 'MATH 8 or OMIS 40', choose: 1, from: ['MATH 8', 'OMIS 40'], shared: true },
+  ] };
+  const ev = R.evaluateProgram(prog, done('OMIS 40'));
+  assert.equal(ev.counts.done, 2);
+  const strict = { requirements: [prog.requirements[0], { ...prog.requirements[1], shared: false }] };
+  assert.equal(R.evaluateProgram(strict, done('OMIS 40')).counts.done, 1, 'without shared, one course counts once');
+});
+
+test('ranges with exceptions', () => {
+  const spec = { subject: 'FNCE', min: 100, max: 199, except: [118, 127] };
+  assert.equal(R.specMatches(spec, 'FNCE 124'), true);
+  assert.equal(R.specMatches(spec, 'FNCE 127'), false);
+  assert.equal(R.specLabel(spec), 'FNCE 100–199 (not 118, 127)');
+});
+
+test('business: core plus major, with the economics math options and shared OMIS 40', () => {
+  const biz = require('../src/requirements/scu-business-2026-27.js');
+  const econ = biz.find((p) => p.id === 'scu-economics-bsc-2026-27');
+  const ev = R.evaluateProgram(econ, done('ECON 1', 'ECON 2', 'ECON 3', 'OMIS 40', 'MATH 11', 'MATH 12'));
+  const get = (id) => ev.requirements.find((r) => r.id === id);
+  assert.equal(get('lsb-econ').state, 'done');
+  assert.equal(get('stats').state, 'done', 'OMIS 40 counts for statistics too');
+  assert.deepEqual(get('lsb-data').remaining, ['ECON 41', 'ECON 42']);
+  assert.deepEqual(get('calc').remaining, ['MATH 13']);
+  const fin = biz.find((p) => p.id === 'scu-finance-bsc-2026-27');
+  const evf = R.evaluateProgram(fin, done('FNCE 118', 'FNCE 150', 'FNCE 151'));
+  assert.equal(evf.requirements.find((r) => r.id === 'electives').matched.length, 2, 'FNCE 118 does not count');
 });
