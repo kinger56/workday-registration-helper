@@ -216,4 +216,11 @@
   }).observe(document.body, { childList: true, subtree: true });
 
   schedule();
+
+  // A running job (looking up classes, saving schedules) must keep going even when the
+  // page stops changing, so check on it every couple of seconds.
+  setInterval(async () => {
+    const job = await SRH.saver.load();
+    if (job && job.state === 'running') SRH.saver.run();
+  }, 2000);
 })(globalThis);

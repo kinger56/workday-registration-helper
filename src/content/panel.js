@@ -877,6 +877,10 @@
           if (evaluation && opt && !scanning) {
             const find = h('button', { class: opt.schedules.length ? '' : 'primary big', onclick: () => actions.onFindClasses() },
               opt.schedules.length ? `Look up classes again (${opt.toFind.length})` : `Find my classes for ${term.replace(/ Quarter$/, '')}`);
+            const lookedUp = job && job.kind === 'scan' && job.state === 'done' && job.period === term;
+            if (!opt.schedules.length && lookedUp) {
+              body.append(h('p', { class: 'note warn' }, `I looked up ${job.items.length} classes, but Workday doesn\u2019t list sections for them in ${term} yet. SCU posts each quarter\u2019s classes a few weeks before registration, so try again once it\u2019s up.`));
+            }
             if (!opt.schedules.length) {
               body.append(h('p', { class: 'note' }, opt.toFind.length
                 ? `I need to see which sections of your ${opt.toFind.length} next classes are offered in ${term}. This opens ${catalogName} and searches each one (it only reads).`

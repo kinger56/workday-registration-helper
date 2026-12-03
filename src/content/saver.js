@@ -341,7 +341,8 @@
       for (let guard = 0; guard < 300; guard++) {
         const job = await load();
         if (!job || job.state !== 'running') return;
-        const where = stage();
+        // Workday draws its pages in steps; give the next one a moment to appear.
+        const where = stage() || (await waitFor(() => stage(), 8000));
 
         if (job.kind === 'scan') {
           if (where === 'catalogForm') { await fillCatalogForm(job); continue; }
