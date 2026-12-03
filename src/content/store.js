@@ -14,8 +14,9 @@
   function empty() {
     // program: the major chosen in the panel (overrides the one read from Workday)
     // detectedProgram: the major Workday shows; credits: AP/transfer credit the student marked
-    // prefs: answers to the preferences questions ({ year, minUnits, maxUnits, earliest, latest, daysOff }), null until saved
-    return { sections: {}, plans: {}, registered: {}, activePlan: null, program: null, detectedProgram: null, credits: [], prefs: null };
+    // prefs: answers to the preferences questions ({ year, units, earliest, latest, daysOff }), null until saved
+    // builder: the schedule being put together in the panel ({ period, sectionIds })
+    return { sections: {}, plans: {}, registered: {}, activePlan: null, program: null, detectedProgram: null, credits: [], prefs: null, builder: null };
   }
 
   async function load() {
@@ -74,10 +75,31 @@
   const removeCredit = (code) => update((s) => { s.credits = s.credits.filter((c) => c !== code); });
   const setPrefs = (prefs) => update((s) => { s.prefs = prefs; });
 
+  // The schedule builder. Adding sections of a course replaces that course's sections
+  // already there (picking a backup swaps it in). A different term starts a new one.
+  const builderAdd = (sectionIds) => update((s) => {
+    const adding = sectionIds.map((id) => s.sections[id]).filter(Boolean);
+    if (!adding.length) return;
+    const period = adding[0].period;
+    if (!s.builder || s.builder.period !== period) s.builder = { period, sectionIds: [] };
+    const courses = new Set(adding.map((x) => x.course));
+    s.builder.sectionIds = s.builder.sectionIds
+      .filter((id) => !(s.sections[id] && courses.has(s.sections[id].course)))
+      .concat(adding.map((x) => x.id));
+  });
+  const builderRemove = (course) => update((s) => {
+    if (s.builder) s.builder.sectionIds = s.builder.sectionIds.filter((id) => !(s.sections[id] && s.sections[id].course === course));
+  });
+  const builderFromPlan = (planKey) => update((s) => {
+    const plan = s.plans[planKey];
+    if (plan) s.builder = { period: plan.period, sectionIds: plan.sectionIds.slice() };
+  });
+  const builderClear = () => update((s) => { s.builder = null; });
+
   async function clear() {
     await chrome.storage.local.remove(KEY);
     return empty();
   }
 
-  root.SRH = Object.assign(root.SRH || {}, { store: { useSchool, load, record, setActivePlan, setProgram, setDetectedProgram, addCredit, removeCredit, setPrefs, clear } });
+  root.SRH = Object.assign(root.SRH || {}, { store: { useSchool, load, record, setActivePlan, setProgram, setDetectedProgram, addCredit, removeCredit, setPrefs, builderAdd, builderRemove, builderFromPlan, builderClear, clear } });
 })(globalThis);

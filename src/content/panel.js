@@ -72,6 +72,22 @@
     .hidden-list { margin-top: 6px; font-size: 11px; color: #57606a; }
     .hidden-list summary { cursor: pointer; }
     .issue { color: #7d4e00; }
+    details.builder { border: 2px solid #9e1b32; border-radius: 8px; padding: 6px 10px; margin-bottom: 10px; }
+    details.builder summary { cursor: pointer; font-weight: 600; font-size: 12px; }
+    .week { display: grid; grid-template-columns: 34px repeat(5, 1fr); gap: 2px; margin: 8px 0 4px; font-size: 10px; }
+    .week .dayname { text-align: center; color: #57606a; font-weight: 600; }
+    .week .col { position: relative; background: #f6f8fa; border-radius: 4px; }
+    .week .hours { position: relative; color: #8c959f; }
+    .week .hours span { position: absolute; right: 2px; transform: translateY(-50%); }
+    .week .block { position: absolute; left: 1px; right: 1px; border-radius: 3px; padding: 1px 2px; overflow: hidden;
+      color: #fff; font-size: 9px; line-height: 1.15; box-sizing: border-box; }
+    .week .block.clash { outline: 2px solid #cf222e; }
+    .pick { display: flex; gap: 6px; align-items: baseline; padding: 3px 0; border-top: 1px solid #eaeef2; }
+    .pick .dot { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; align-self: center; }
+    .pick .grow { flex: 1; min-width: 0; }
+    .row-buttons { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+    button.primary { background: #9e1b32; color: #fff; border-color: #9e1b32; }
+    button.primary:hover { background: #7f1528; }
     footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px;
       color: #57606a; font-size: 11px; }
   `;
@@ -142,8 +158,117 @@
     const label = option.sections.map((s) => `${s.course}-${s.section}`).join(' + ');
     return h('div', { class: 'option' },
       option.sections.map(sectionLine),
-      h('div', { class: 'line' }, h('span', { class: 'meta' }, optionSummary(option)), copyButton(label))
+      h('div', { class: 'line' }, h('span', { class: 'meta' }, optionSummary(option)), addButton(option.sections), copyButton(label))
     );
+  }
+
+  // Callbacks from create(), used by the blocks below.
+  let actions = {};
+  let builderIds = new Set();
+
+  function addButton(sections) {
+    const inBuilder = sections.every((s) => builderIds.has(s.id));
+    return h('button', {
+      class: inBuilder ? '' : 'primary',
+      title: 'Put these sections in My schedule (replaces this course if it is already there)',
+      onclick: () => actions.onBuilderAdd(sections.map((s) => s.id)),
+    }, inBuilder ? 'In my schedule' : 'Add to my schedule');
+  }
+
+  // ---- My schedule: every class picked so far, on one week view ----
+  const COLORS = ['#9e1b32', '#0969da', '#1a7f37', '#8250df', '#bc4c00', '#1b7c83', '#cf222e', '#6e7781'];
+  const WEEKDAYS = [['M', 'Mon'], ['T', 'Tue'], ['W', 'Wed'], ['Th', 'Thu'], ['F', 'Fri']];
+
+  function weekView(sections, clashing, colorOf) {
+    const meetings = sections.flatMap((s) => (s.meetings || []).map((m) => ({ s, m })));
+    const start = Math.min(8 * 60, ...meetings.map((x) => x.m.start));
+    const end = Math.max(17 * 60, ...meetings.map((x) => x.m.end));
+    const first = Math.floor(start / 60) * 60;
+    const last = Math.ceil(end / 60) * 60;
+    const scale = 0.32; // px per minute
+    const height = (last - first) * scale;
+    const top = (min) => `${(min - first) * scale}px`;
+    const hours = h('div', { class: 'hours', style: `height:${height}px` });
+    for (let t = first; t < last; t += 60) {
+      hours.append(h('span', { style: `top:${top(t)}` }, SRH.formatClock(t).replace(':00', '').replace(' ', '')));
+    }
+    const grid = h('div', { class: 'week' }, h('span'), WEEKDAYS.map(([, n]) => h('span', { class: 'dayname' }, n)), hours);
+    for (const [d] of WEEKDAYS) {
+      const col = h('div', { class: 'col', style: `height:${height}px` });
+      for (const { s, m } of meetings.filter((x) => x.m.days.includes(d))) {
+        col.append(h('div', {
+          class: `block${clashing.has(s.id) ? ' clash' : ''}`,
+          style: `top:${top(m.start)};height:${Math.max(10, (m.end - m.start) * scale)}px;background:${colorOf(s.course)}`,
+          title: `${s.course}-${s.section} ${s.format} ${SRH.formatClock(m.start)}–${SRH.formatClock(m.end)}`,
+        }, s.course));
+      }
+      grid.append(col);
+    }
+    return grid;
+  }
+
+  let builderOpen = null;
+
+  function builderBlock(state, courseData) {
+    const b = state.builder;
+    const sections = b ? b.sectionIds.map((id) => state.sections[id]).filter(Boolean) : [];
+    const wrap = h('details', { class: 'builder' });
+    wrap.open = builderOpen == null ? sections.length > 0 : builderOpen;
+    wrap.addEventListener('toggle', () => { builderOpen = wrap.open; });
+
+    const courses = [...new Set(sections.map((s) => s.course))];
+    const { total } = unitsFor(sections, courseData);
+    wrap.append(h('summary', null, sections.length
+      ? `My schedule (${b.period}): ${courses.length} class${courses.length === 1 ? '' : 'es'}${total ? `, ${total} units` : ''}`
+      : 'My schedule: empty'));
+
+    const plans = Object.entries(state.plans).sort((x, y) => y[1].seenAt - x[1].seenAt);
+    if (!sections.length) {
+      wrap.append(h('p', { class: 'note small' },
+        'Put your whole schedule together here: click "Add to my schedule" on any suggestion, or start from a saved schedule.'));
+      if (plans.length) wrap.append(startFromPlan(plans));
+      return wrap;
+    }
+
+    const clashing = new Set();
+    for (const x of sections) for (const y of sections) {
+      if (x.id < y.id && x.course !== y.course && SRH.sectionsConflict(x, y)) { clashing.add(x.id); clashing.add(y.id); }
+    }
+    const colorOf = (course) => COLORS[courses.indexOf(course) % COLORS.length];
+    wrap.append(weekView(sections, clashing, colorOf));
+    if (clashing.size) wrap.append(h('p', { class: 'note warn' }, 'Two classes overlap (outlined in red).'));
+    const noTime = sections.filter(SRH.hasNoTime);
+    if (noTime.length) wrap.append(h('p', { class: 'note small' }, `No meeting time listed: ${noTime.map((s) => `${s.course}-${s.section}`).join(', ')}`));
+
+    for (const course of courses) {
+      const mine = sections.filter((s) => s.course === course);
+      const closed = mine.filter((s) => s.status === 'Closed' || s.status === 'Waitlist');
+      wrap.append(h('div', { class: 'pick' },
+        h('span', { class: 'dot', style: `background:${colorOf(course)}` }),
+        h('div', { class: 'grow' },
+          h('div', null, h('code', null, mine.map((s) => `${s.course}-${s.section}`).join(' + ')), ' ', h('span', { class: 'meta' }, mine[0].title)),
+          closed.length ? h('div', { class: 'warn-text meta' }, closed.map((s) => `${s.course}-${s.section} is ${s.status}`).join(', ')) : null),
+        h('button', { title: 'Remove from My schedule', onclick: () => actions.onBuilderRemove(course) }, '×')));
+    }
+    const units = unitsNote('Total', sections, courseData, state.prefs);
+    if (units) wrap.append(units);
+
+    wrap.append(h('div', { class: 'row-buttons' },
+      actions.onSaveToWorkday
+        ? h('button', { class: 'primary', onclick: () => actions.onSaveToWorkday(sections) }, 'Add to a Workday saved schedule')
+        : null,
+      copyButton(sections.map((s) => `${s.course}-${s.section}`).join(', ')),
+      h('button', { onclick: () => actions.onBuilderClear() }, 'Start over')));
+    if (plans.length) wrap.append(startFromPlan(plans, true));
+    return wrap;
+  }
+
+  function startFromPlan(plans, replace) {
+    const select = h('select', { style: 'margin:6px 0 0' },
+      h('option', { value: '' }, replace ? 'Replace with a saved schedule…' : 'Start from a saved schedule…'),
+      plans.map(([key, p]) => h('option', { value: key }, `${p.name} (${p.period})`)));
+    select.addEventListener('change', () => select.value && actions.onBuilderFromPlan(select.value));
+    return select;
   }
 
   const STATE_LABEL = { missing: 'Missing', 'at-risk': 'At risk', ok: 'Open', registered: 'Registered' };
@@ -201,6 +326,22 @@
     return t.eligibility && t.eligibility.state === 'check'
       ? h('div', { class: 'note small issue' }, t.eligibility.reason)
       : ''; // Element.append would print null
+  }
+
+  // The best sections of `course` that fit around My schedule, with an Add button.
+  function bestFit(course, state) {
+    const known = Object.values(state.sections);
+    const mine = known.filter((s) => s.course === course);
+    if (!mine.length) return null;
+    const period = mine[mine.length - 1].period;
+    const b = state.builder && state.builder.period === period ? state.builder : null;
+    const fixed = b ? b.sectionIds.map((id) => state.sections[id]).filter((s) => s && s.course !== course) : [];
+    const formats = [...new Set(mine.filter((s) => s.period === period).map((s) => s.format))];
+    const [best] = SRH.findCourseOptions({ course, period, formats, known, fixed, limit: 1, prefs: state.prefs });
+    if (!best) return h('div', { class: 'meta warn-text' }, b ? 'No open sections fit My schedule' : 'No open sections seen');
+    return h('div', { class: 'line' },
+      h('span', { class: 'meta' }, `${b ? 'Fits My schedule' : 'Best pick'}: ${best.sections.map((s) => `${s.course}-${s.section} ${SRH.describeMeetings(s)}`).join(' + ')}`),
+      addButton(best.sections));
   }
 
   // Classes left out because the student can't take them (yet), with the reason.
@@ -276,7 +417,7 @@
   }
 
   // On a course search page: which classes shown count toward something still needed.
-  function neededOnPage(page, evaluation, eligible) {
+  function neededOnPage(page, evaluation, eligible, state) {
     if (page.kind !== 'catalog' || !evaluation || !page.sections.length) return null;
     const groups = new Map();
     const notYet = new Map();
@@ -305,7 +446,8 @@
         h('div', { class: 'counts' }, `Counts toward: ${g.toward.join('; ')}`),
         g.check.state === 'check' ? h('div', { class: 'note small issue' }, g.check.reason) : null,
         h('div', { class: 'line' }, h('span', { class: `meta${g.open ? '' : ' warn-text'}` },
-          g.open ? `${g.open} open section${g.open === 1 ? '' : 's'} shown` : 'All sections shown are closed'), copyButton(course))));
+          g.open ? `${g.open} open section${g.open === 1 ? '' : 's'} shown` : 'All sections shown are closed'), copyButton(course)),
+        bestFit(course, state)));
     }
     if (notYet.size) block.append(hiddenList([...notYet.values()], 'class'));
     return block;
@@ -315,17 +457,29 @@
   let prefsOpen = null; // null = follow whether they've been answered
   const YEAR_LABEL = { 'first-year': 'First-year', sophomore: 'Sophomore', junior: 'Junior', senior: 'Senior' };
   const DAYS = [['M', 'Mon'], ['T', 'Tue'], ['W', 'Wed'], ['Th', 'Thu'], ['F', 'Fri']];
-  const hours = (from, to) => {
-    const out = [];
-    for (let m = from; m <= to; m += 30) out.push(m);
-    return out;
-  };
+  // Time choices are the real start and end times of classes seen so far, so every
+  // choice is a time a class actually starts or ends. Until enough classes have been
+  // seen, typical times are used (SCU's earliest classes start at 8:00 AM).
+  const TYPICAL_STARTS = [480, 555, 600, 630, 705, 780, 840, 855, 930, 1005];
+  const TYPICAL_ENDS = [770, 845, 920, 940, 995, 1050, 1070, 1160, 1215, 1260];
+  function timeChoices(state, kind) {
+    const seen = new Set();
+    for (const sec of Object.values(state.sections || {})) {
+      for (const m of sec.meetings || []) seen.add(kind === 'start' ? m.start : m.end);
+    }
+    let list = seen.size >= 6 ? [...seen] : kind === 'start' ? TYPICAL_STARTS : TYPICAL_ENDS;
+    // Earliest class: morning and early afternoon starts. Done by: ends from midday on.
+    list = list.filter((m) => (kind === 'start' ? m >= 7 * 60 && m <= 14 * 60 : m >= 12 * 60));
+    const saved = state.prefs && (kind === 'start' ? state.prefs.earliest : state.prefs.latest);
+    if (saved != null) list.push(saved);
+    return [...new Set(list)].sort((a, b) => a - b);
+  }
 
   function prefsSummary(p) {
     if (!p) return 'Your preferences: answer 4 quick questions';
     const parts = [];
     if (p.year) parts.push(YEAR_LABEL[p.year]);
-    if (p.minUnits || p.maxUnits) parts.push(`${p.minUnits || '?'}–${p.maxUnits || '?'} units`);
+    if (p.units) parts.push(`${p.units} units`);
     if (p.earliest != null) parts.push(`from ${SRH.formatClock(p.earliest)}`);
     if (p.latest != null) parts.push(`until ${SRH.formatClock(p.latest)}`);
     if (p.daysOff && p.daysOff.length) {
@@ -351,10 +505,9 @@
       return el;
     };
     const year = select(p.year || '', [['', 'Choose…'], ...Object.entries(YEAR_LABEL)]);
-    const minUnits = h('input', { type: 'number', min: '1', max: '30', placeholder: '12', value: p.minUnits || '' });
-    const maxUnits = h('input', { type: 'number', min: '1', max: '30', placeholder: '19', value: p.maxUnits || '' });
-    const earliest = select(p.earliest ?? '', [['', 'Any time'], ...hours(7 * 60, 12 * 60).map((m) => [m, `${SRH.formatClock(m)} or later`])]);
-    const latest = select(p.latest ?? '', [['', 'Any time'], ...hours(13 * 60, 22 * 60).map((m) => [m, `by ${SRH.formatClock(m)}`])]);
+    const units = h('input', { type: 'number', min: '1', max: '30', placeholder: '16', value: p.units || '' });
+    const earliest = select(p.earliest ?? '', [['', 'Any time'], ...timeChoices(state, 'start').map((m) => [m, SRH.formatClock(m)])]);
+    const latest = select(p.latest ?? '', [['', 'Any time'], ...timeChoices(state, 'end').map((m) => [m, SRH.formatClock(m)])]);
     const dayBoxes = DAYS.map(([d, label]) => {
       const box = h('input', { type: 'checkbox', value: d });
       box.checked = (p.daysOff || []).includes(d);
@@ -365,8 +518,7 @@
       const num = (el) => (el.value === '' ? null : Number(el.value));
       onSavePrefs({
         year: year.value || null,
-        minUnits: num(minUnits),
-        maxUnits: num(maxUnits),
+        units: num(units),
         earliest: num(earliest),
         latest: num(latest),
         daysOff: dayBoxes.map((l) => l.firstChild).filter((b) => b.checked).map((b) => b.value),
@@ -376,7 +528,7 @@
 
     wrap.append(h('div', { class: 'form' },
       h('span', null, 'Your year'), year,
-      h('span', null, 'Units per term'), h('div', { class: 'units' }, minUnits, 'to', maxUnits),
+      h('span', null, 'Units per term'), h('div', { class: 'units' }, units),
       h('span', null, 'Earliest class'), earliest,
       h('span', null, 'Done by'), latest,
       h('span', null, 'Days off'), h('div', { class: 'days' }, dayBoxes),
@@ -406,21 +558,21 @@
     if (!total) return null;
     let text = `${label}: ${total} units${unknown ? ` (+${unknown} class${unknown === 1 ? '' : 'es'} with units unknown)` : ''}`;
     let warn = false;
-    if (prefs && prefs.minUnits && total < prefs.minUnits) {
-      text += `, ${prefs.minUnits - total} below your minimum of ${prefs.minUnits}`;
+    const goal = prefs && prefs.units;
+    if (goal && total < goal) {
+      text += `, ${goal - total} below your ${goal}`;
       warn = true;
-    } else if (prefs && prefs.maxUnits && total > prefs.maxUnits) {
-      text += `, ${total - prefs.maxUnits} over your maximum of ${prefs.maxUnits}`;
-      warn = true;
-    } else if (prefs && (prefs.minUnits || prefs.maxUnits)) text += ', within your range';
+    } else if (goal && total > goal) text += `, ${total - goal} more than your ${goal}`;
+    else if (goal) text += ', matches your goal';
     return h('p', { class: warn ? 'note warn' : 'note' }, `${text}.`);
   }
 
   // The course-search report that shows a table with seats at this school.
   let catalogName = 'Find Course Sections';
 
-  function create({ school, programs = [], courseData = null, onSavePrefs, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
+  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderFromPlan, onBuilderClear, onSaveToWorkday, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
     if (school && school.catalogReports.length) catalogName = school.catalogReports[0];
+    actions = { onBuilderAdd, onBuilderRemove, onBuilderFromPlan, onBuilderClear, onSaveToWorkday };
     const host = document.createElement('srh-panel');
     const shadow = host.attachShadow({ mode: 'open' });
     shadow.append(h('style', null, CSS));
@@ -460,7 +612,9 @@
     function render({ state, page, results, evaluation, eligible }) {
       currentEvaluation = evaluation || null;
       body.replaceChildren();
+      builderIds = new Set(state.builder ? state.builder.sectionIds : []);
       body.append(prefsBlock(state, onSavePrefs));
+      body.append(builderBlock(state, courseData));
       body.append(majorBlock({ state, evaluation, programs, onSelectProgram, onAddCredit, onRemoveCredit }));
       const plans = Object.entries(state.plans).sort((a, b) => b[1].seenAt - a[1].seenAt);
       const problems = results ? results.filter((r) => r.state === 'missing' || r.state === 'at-risk').length : 0;
@@ -477,7 +631,7 @@
         body.append(h('p', { class: 'note warn' },
           "I can see a table on this page but couldn't read any classes from it. Workday may have changed its layout, so my suggestions may be out of date until the extension is updated."));
       }
-      const needed = neededOnPage(page, evaluation, eligible);
+      const needed = neededOnPage(page, evaluation, eligible, state);
       if (needed) body.append(needed);
       if (page.sections.length) {
         body.append(h('p', { class: 'note' }, `Read ${page.sections.length} section${page.sections.length === 1 ? '' : 's'} from this page.`));
