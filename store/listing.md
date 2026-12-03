@@ -45,7 +45,7 @@ HOW TO USE IT
 PRIVATE BY DESIGN
 • Reads only the Workday registration pages you open
 • Stores everything in your browser, on your computer. Nothing is ever sent anywhere: no servers, analytics or tracking
-• Never clicks Register or changes anything in Workday. You stay in control
+• Never registers you. It only adds classes to a saved schedule when you click Add all
 • "Clear data" deletes everything at any time
 • Open source: https://github.com/kinger56/workday-registration-helper
 

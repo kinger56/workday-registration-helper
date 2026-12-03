@@ -16,13 +16,15 @@ Registering from a saved schedule usually works, until one class is full. Then y
 - **Same requirement:** if a course carries a Course Tag (such as `Core Explorations :: Natural Science`), it also suggests other courses with that tag that fit.
 - **Your preferences:** four quick questions (your year, units per term, earliest class and latest end, days off). Backups outside your times or days are left out unless nothing else fits, and the panel adds up the units in your plan against your range.
 - **Prerequisites (SCU):** backups you can't take yet, because of a missing prerequisite or class standing, or classes you've already taken, are hidden and listed with the reason. Prerequisites that need a person to read them (majors only, placement, "MATH 30 and 31, or MATH 11, 12, and 13") are shown, not hidden.
+- **My schedule:** one place for your whole schedule: a week view, total units against your goal, clashes and closed sections flagged. "Add to my schedule" on any suggestion swaps that course in. When it's right, open a saved schedule's **Add Course Sections** in Workday and click **Add all** to put every class into it, lecture and lab included.
 - **Ranking:** open before waitlist, more seats first, and a small bonus for no 8 AM classes.
 - Shows when each section was last seen, so you know how fresh the seat count is.
 - **Your major:** shows which major requirements you've finished, are taking, or still need, from the classes in View My Courses plus any AP or transfer credit you mark. Course search results and backups are labelled with what they count toward, and full classes get backups that fill the same requirement.
 
 ## What it never does
 
-- It never clicks Register or changes anything in Workday. You add the class yourself.
+- It never registers you or drops a class, and never clicks Register or Start Registration.
+- The only thing it changes in Workday is a **saved schedule**, and only when you click **Add all** on that saved schedule's *Add Course Sections* page. It then makes the same clicks you would (search, tick, Add Sections, OK), one class at a time, and shows you anything Workday refuses.
 - It never queries Workday by itself. It only reads pages you open.
 - It never sends data anywhere. Everything stays in your browser (`chrome.storage.local`), and the **Clear data** button removes it. See the [privacy policy](PRIVACY.md).
 

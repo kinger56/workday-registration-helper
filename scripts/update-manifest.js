@@ -27,6 +27,7 @@ manifest.content_scripts[0].js = [
   'src/content/parse.js',
   'src/content/store.js',
   'src/content/panel.js',
+  'src/content/saver.js',
   'src/content/main.js',
 ];
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');

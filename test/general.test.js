@@ -175,6 +175,9 @@ test('recognises registration pages by their titles', () => {
   assert.equal(kind('View My Courses - Workday'), 'registered');
   assert.equal(kind('Find Course Sections - Workday'), 'catalog');
   assert.equal(kind('SCU Find Course Sections - Workday', scu), 'catalog');
+  assert.equal(kind('Find Course Sections for Saved Schedule - Workday', scu), 'addSearch');
+  assert.equal(kind('Add Course Sections to Saved Schedule - Workday'), 'addChoose');
+  assert.equal(kind('Add Course Section to Saved Schedule - Workday'), 'addChoose');
   assert.equal(kind('Home - Workday'), 'other');
   assert.equal(kind('My Paycheck - Workday'), 'other');
 });

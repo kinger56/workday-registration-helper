@@ -1,5 +1,5 @@
 // Reads Workday tables on the page into section objects.
-// Read-only: it never clicks, types or submits anything.
+// Read-only: it never clicks, types or submits anything (src/content/saver.js does that, only when asked).
 (function (root) {
   'use strict';
   const SRH = root.SRH;
@@ -68,7 +68,7 @@
   function readPage(school) {
     const kind = SRH.pageKindFromTitle(document.title, school);
     const sections = [];
-    if (kind === 'other' || kind === 'planList') return { kind, sections };
+    if (kind === 'other' || kind === 'planList' || kind === 'addSearch' || kind === 'addChoose') return { kind, sections };
 
     for (const table of document.querySelectorAll('table')) {
       const headers = leafHeaders(table);

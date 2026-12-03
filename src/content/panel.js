@@ -209,6 +209,63 @@
 
   let builderOpen = null;
 
+  // Where the student is in Workday decides what "Add to a Workday saved schedule" does.
+  let savingContext = { job: null, stage: null, scheduleName: null };
+
+  function savedSchedulesLink() {
+    const tenant = location.pathname.split('/').filter(Boolean)[0] || '';
+    return `${location.origin}/${tenant}/d/search.htmld?q=View%20My%20Saved%20Schedules`;
+  }
+
+  function saveControls(sections) {
+    const job = savingContext.job;
+    if (job && job.state === 'running') return null; // progress shows above
+    if (savingContext.stage === 'search') {
+      return h('button', { class: 'primary', onclick: () => actions.onSaveToWorkday(sections) },
+        `Add all to "${savingContext.scheduleName || 'this saved schedule'}"`);
+    }
+    const help = h('details', { class: 'hidden-list' },
+      h('summary', null, 'Add to a Workday saved schedule'),
+      h('div', { class: 'note small' },
+        '1. Open ', h('a', { href: savedSchedulesLink() }, 'View My Saved Schedules'),
+        '. 2. On the schedule you want, choose Actions → Add Course Sections. 3. Come back to this panel and click "Add all". ',
+        'For a new saved schedule, open any section in Workday, click Add to Saved Schedule and choose Create.'));
+    return help;
+  }
+
+  // Progress of putting My schedule into a Workday saved schedule.
+  function savingBlock() {
+    const job = savingContext.job;
+    if (!job) return null;
+    const total = job.items.length;
+    const doneCount = job.results.length;
+    const title = job.state === 'running'
+      ? `Adding to "${job.schedule || 'saved schedule'}": ${doneCount} of ${total}`
+      : job.state === 'done'
+        ? `Finished adding to "${job.schedule || 'saved schedule'}"`
+        : `Stopped adding to "${job.schedule || 'saved schedule'}" (${doneCount} of ${total})`;
+    const wrap = h('div', { class: 'course ok' }, h('h4', null, title));
+    if (job.state === 'running') wrap.append(h('p', { class: 'note small' }, 'Workday is being clicked through for you. Leave this tab open.'));
+    if (job.error) wrap.append(h('p', { class: 'note warn' }, job.error));
+    job.items.forEach((item, i) => {
+      const r = job.results.find((x) => x.course === item.course);
+      const mark = r ? (r.ok ? '✓' : '✗') : i === job.index && job.state === 'running' ? '…' : '·';
+      wrap.append(h('div', { class: 'pick' },
+        h('span', { class: r && !r.ok ? 'warn-text' : '' }, mark),
+        h('div', { class: 'grow' },
+          h('code', null, item.labels.join(' + ')),
+          r && !r.ok ? h('div', { class: 'meta warn-text' }, r.message) : null,
+          r && r.ok && r.message !== 'Added' ? h('div', { class: 'meta' }, r.message) : null)));
+    });
+    wrap.append(h('div', { class: 'row-buttons' }, job.state === 'running'
+      ? h('button', { onclick: () => actions.onStopSaving() }, 'Stop')
+      : h('button', { onclick: () => actions.onDismissSaving() }, 'Close')));
+    if (job.state === 'done') {
+      wrap.append(h('p', { class: 'note small' }, 'Check it in ', h('a', { href: savedSchedulesLink() }, 'View My Saved Schedules'), '. Nothing was registered.'));
+    }
+    return wrap;
+  }
+
   function builderBlock(state, courseData) {
     const b = state.builder;
     const sections = b ? b.sectionIds.map((id) => state.sections[id]).filter(Boolean) : [];
@@ -254,11 +311,10 @@
     if (units) wrap.append(units);
 
     wrap.append(h('div', { class: 'row-buttons' },
-      actions.onSaveToWorkday
-        ? h('button', { class: 'primary', onclick: () => actions.onSaveToWorkday(sections) }, 'Add to a Workday saved schedule')
-        : null,
       copyButton(sections.map((s) => `${s.course}-${s.section}`).join(', ')),
       h('button', { onclick: () => actions.onBuilderClear() }, 'Start over')));
+    const save = saveControls(sections);
+    if (save) wrap.append(save);
     if (plans.length) wrap.append(startFromPlan(plans, true));
     return wrap;
   }
@@ -570,9 +626,9 @@
   // The course-search report that shows a table with seats at this school.
   let catalogName = 'Find Course Sections';
 
-  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderFromPlan, onBuilderClear, onSaveToWorkday, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
+  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderFromPlan, onBuilderClear, onSaveToWorkday, onStopSaving, onDismissSaving, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
     if (school && school.catalogReports.length) catalogName = school.catalogReports[0];
-    actions = { onBuilderAdd, onBuilderRemove, onBuilderFromPlan, onBuilderClear, onSaveToWorkday };
+    actions = { onBuilderAdd, onBuilderRemove, onBuilderFromPlan, onBuilderClear, onSaveToWorkday, onStopSaving, onDismissSaving };
     const host = document.createElement('srh-panel');
     const shadow = host.attachShadow({ mode: 'open' });
     shadow.append(h('style', null, CSS));
@@ -609,9 +665,15 @@
       else panel.classList.toggle('collapsed');
     });
 
-    function render({ state, page, results, evaluation, eligible }) {
+    function render({ state, page, results, evaluation, eligible, saving }) {
       currentEvaluation = evaluation || null;
+      savingContext = saving || { job: null, stage: null, scheduleName: null };
       body.replaceChildren();
+      const progress = savingBlock();
+      if (progress) body.append(progress);
+      if (savingContext.stage === 'search' && !(state.builder && state.builder.sectionIds.length)) {
+        body.append(h('p', { class: 'note' }, 'Build My schedule first (add classes from suggestions or a saved schedule), then come back here to add it all at once.'));
+      }
       builderIds = new Set(state.builder ? state.builder.sectionIds : []);
       body.append(prefsBlock(state, onSavePrefs));
       body.append(builderBlock(state, courseData));

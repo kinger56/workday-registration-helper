@@ -10,6 +10,9 @@
   // Units and prerequisites from the school's catalog (src/data/), if we have them.
   const courseData = (SRH.courseData || {})[school.tenant] || null;
   SRH.store.useSchool(school.tenant);
+  SRH.saver.useSchool(school.tenant);
+  SRH.saver.setOnChange(() => schedule());
+  const SAVE_PAGES = ['addSearch', 'addChoose'];
 
   let panel = null; // created the first time a registration page is opened
   let timer;
@@ -69,6 +72,19 @@
       onBuilderRemove: act((course) => SRH.store.builderRemove(course)),
       onBuilderFromPlan: act((key) => SRH.store.builderFromPlan(key)),
       onBuilderClear: act(() => SRH.store.builderClear()),
+      // Put My schedule into the Workday saved schedule whose Add Course Sections page is open.
+      onSaveToWorkday: async (sections) => {
+        const byCourse = new Map();
+        for (const s of sections.slice().sort((a, b) => (a.format === 'Lecture' ? 0 : 1) - (b.format === 'Lecture' ? 0 : 1))) {
+          if (!byCourse.has(s.course)) byCourse.set(s.course, []);
+          byCourse.get(s.course).push(`${s.course}-${s.section}`);
+        }
+        const items = [...byCourse].map(([course, labels]) => ({ course, labels }));
+        if (!confirm(`Add ${items.length} class${items.length === 1 ? '' : 'es'} to the saved schedule "${SRH.saver.scheduleName() || 'this one'}"? Registration Helper will make the same clicks you would on this page. It never registers you.`)) return;
+        await SRH.saver.start({ period: sections[0].period, items });
+      },
+      onStopSaving: () => SRH.saver.stop(),
+      onDismissSaving: () => SRH.saver.dismiss(),
       onSelectPlan: act((key) => SRH.store.setActivePlan(key)),
       onSelectProgram: act((id) => SRH.store.setProgram(id)),
       onAddCredit: act((code) => SRH.store.addCredit(code)),
@@ -85,10 +101,12 @@
 
   async function refresh() {
     const page = SRH.readPage(school);
-    if (page.kind === 'other') {
+    const job = await SRH.saver.load();
+    if (page.kind === 'other' && !(job && job.state === 'running')) {
       if (panel) panel.setVisible(false);
       return;
     }
+    if (SAVE_PAGES.includes(page.kind) && job && job.state === 'running') SRH.saver.run();
     let state = page.sections.length ? await SRH.store.record(page) : await SRH.store.load();
 
     // Workday names the student's major ("... Major (BS)") on My Courses and saved schedules.
@@ -103,7 +121,7 @@
     const results = analyze(state, evaluation, eligible);
     const p = ensurePanel();
     p.setVisible(true);
-    p.render({ state, page, results, evaluation, eligible });
+    p.render({ state, page, results, evaluation, eligible, saving: { job, stage: SRH.saver.stage(), scheduleName: page.kind === 'addSearch' ? SRH.saver.scheduleName() : null } });
     const problems = results ? results.filter((r) => r.state === 'missing' || r.state === 'at-risk').length : 0;
     if (problems > lastProblems) p.expand(); // open by itself when something new needs attention
     lastProblems = problems;

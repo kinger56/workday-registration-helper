@@ -26,6 +26,9 @@
 
   // Page titles that are the same at every Workday school (Workday's own task names).
   const PAGE_TITLES = {
+    // The two pages of a saved schedule's "Add Course Sections" (see src/content/saver.js).
+    addSearch: [/Find Course Sections for Saved Schedule/i],
+    addChoose: [/Add Course Sections? to Saved Schedule/i],
     planList: [/View My Saved Schedules/i],
     plan: [/Saved Schedule/i],
     registered: [/View My Courses/i, /My Enrolled Courses/i, /View My Enrolled/i],
@@ -58,12 +61,15 @@
 
   // Which kind of registration page a browser tab title belongs to:
   //   planList (list of saved schedules), plan (one saved schedule),
-  //   registered (my courses), catalog (course search), or other.
+  //   registered (my courses), catalog (course search), addSearch / addChoose (adding
+  //   sections to a saved schedule), or other.
   function pageKindFromTitle(title, school) {
     const t = String(title || '');
     const extra = (school && school.pageTitles) || {};
     const has = (kind) =>
       PAGE_TITLES[kind].some((re) => re.test(t)) || (extra[kind] || []).some((s) => t.includes(s));
+    if (has('addSearch')) return 'addSearch';
+    if (has('addChoose')) return 'addChoose';
     if (has('planList')) return 'planList';
     if ((school && school.catalogReports || []).some((r) => t.includes(r))) return 'catalog';
     if (has('plan')) return 'plan';
