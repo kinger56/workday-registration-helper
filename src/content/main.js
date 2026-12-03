@@ -71,9 +71,9 @@
       onBuilderAdd: act((ids, replaces) => SRH.store.builderAdd(ids, replaces)),
       onBuilderRemove: act((course) => SRH.store.builderRemove(course)),
       onBuilderReset: act(() => SRH.store.builderReset()),
-      // Put the new schedule into a Workday saved schedule: the one whose Add Course
-      // Sections page is open, or a new one named createName (from the course search).
-      onSaveToWorkday: async (sections, createName) => {
+      // Put the new schedule into a Workday saved schedule: a new one (createName) or an
+      // existing one (target). If the right Workday page isn't open, the saver opens it.
+      onSaveToWorkday: async (sections, { createName, target } = {}) => {
         const byCourse = new Map();
         for (const s of sections.slice().sort((a, b) => (a.format === 'Lecture' ? 0 : 1) - (b.format === 'Lecture' ? 0 : 1))) {
           if (!byCourse.has(s.course)) byCourse.set(s.course, []);
@@ -81,11 +81,21 @@
         }
         const items = [...byCourse].map(([course, labels]) => ({ course, labels }));
         const n = `${items.length} class${items.length === 1 ? '' : 'es'}`;
+        const onSearchPage = SRH.saver.stage() === 'search';
+        const name = createName || target || SRH.saver.scheduleName() || 'this saved schedule';
         const question = createName
-          ? `Create a new saved schedule "${createName}" in Workday and add ${n} to it?`
-          : `Add ${n} to the saved schedule "${SRH.saver.scheduleName() || 'this one'}"?`;
-        if (!confirm(`${question} Registration Helper will make the same clicks you would. It never registers you.`)) return;
-        await SRH.saver.start({ period: sections[0].period, items, createName });
+          ? `Create a new saved schedule "${name}" in Workday and add ${n} to it?`
+          : `Add ${n} to your saved schedule "${name}"?`;
+        if (!confirm(`${question}\n\nRegistration Helper will open the Workday pages and make the same clicks you would. It never registers you.`)) return;
+        const path = createName ? school.links.catalog : onSearchPage ? null : school.links.savedSchedules;
+        await SRH.saver.start({
+          period: sections[0].period,
+          items,
+          createName,
+          target: createName ? null : (onSearchPage ? null : target),
+          url: path ? location.origin + path : null,
+          level: school.academicLevel,
+        });
       },
       onStopSaving: () => SRH.saver.stop(),
       onDismissSaving: () => SRH.saver.dismiss(),

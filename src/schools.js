@@ -21,6 +21,14 @@
       columns: {},
       // Extra page titles (text the browser tab title contains), by page type. None needed.
       pageTitles: {},
+      // Direct links to Workday tasks, so saving to a saved schedule can open them itself.
+      // (Workday task links differ by school; without them the panel asks the student to open the page.)
+      links: {
+        catalog: '/scu/d/task/1422$3915.htmld', // SCU Find Course Sections
+        savedSchedules: '/scu/d/task/2998$45124.htmld', // View My Saved Schedules
+      },
+      // The Academic Level to search with in the course search form.
+      academicLevel: 'Undergraduate',
     },
   };
 
@@ -56,6 +64,8 @@
       catalogReports: (entry && entry.catalogReports) || [],
       columns: (entry && entry.columns) || {},
       pageTitles: (entry && entry.pageTitles) || {},
+      links: (entry && entry.links) || {},
+      academicLevel: (entry && entry.academicLevel) || null,
     };
   }
 

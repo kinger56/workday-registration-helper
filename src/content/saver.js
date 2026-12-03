@@ -14,6 +14,10 @@
 //   form     the new schedule is selected: Choose Times
 //   then choose / saved / search as above for every class.
 //
+// When the right page isn't open, the job opens it itself (school links in src/schools.js):
+//   catalogForm  the course search's opening form: fills in the term and level, OK
+//   planList     View My Saved Schedules: the chosen schedule's Actions -> Add Course Sections
+//
 // Workday's answer to each class is kept for the panel. Errors (a time clash, already
 // enrolled) stop that class: it is cancelled and the next one tried. Alerts (for example
 // "not eligible") don't stop it; they are shown as notes.
@@ -115,6 +119,7 @@
   function stage() {
     const t = document.title || '';
     if (SEARCH_TITLE.test(t)) return 'search';
+    if (/View My Saved Schedules/i.test(t)) return 'planList';
     if (CREATE_TITLE.test(t)) return 'create';
     if (FORM_TITLE.test(t)) {
       if (buttonWithText('Add Course Sections')) return 'saved';
@@ -123,8 +128,66 @@
       return null;
     }
     if (SECTION_TITLE.test(t) && buttonWithText('Add to Saved Schedule')) return 'section';
-    if (/Find Course Sections|Course Section Search|Search Course Sections/i.test(t) && searchBox()) return 'catalog';
+    if (/Find Course Sections|Course Section Search|Search Course Sections/i.test(t)) {
+      if (searchBox()) return 'catalog';
+      if (okButton() && inputForLabel('Academic Periods')) return 'catalogForm';
+    }
     return null;
+  }
+
+  function pressEnter(input) {
+    for (const type of ['keydown', 'keypress', 'keyup']) {
+      input.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    }
+  }
+
+  // A Workday search-and-pick box: type, press Enter, pick the option that matches.
+  async function pickInPrompt(input, text, matches) {
+    input.click();
+    typeInto(input, text);
+    pressEnter(input);
+    const option = await waitFor(() => [...document.querySelectorAll('[data-automation-id=promptOption]')]
+      .find((o) => visible(o) && matches(o.textContent.trim())), 10000);
+    if (!option) return false;
+    option.click();
+    await sleep(800);
+    // Close the list so it doesn't cover the next field.
+    document.body.click();
+    await sleep(300);
+    return true;
+  }
+
+  // The course search's opening form: the term being planned, and the academic level.
+  async function fillCatalogForm(job) {
+    const period = await waitFor(() => inputForLabel('Academic Periods'), 10000);
+    const hasPeriod = (document.body.innerText || '').includes(`${job.period} (`);
+    if (!hasPeriod && !(await pickInPrompt(period, job.period, (t) => t.startsWith(`${job.period} (`) || t === job.period))) {
+      throw new Error(`Couldn't choose ${job.period} in Workday's course search.`);
+    }
+    if (job.level) {
+      const level = inputForLabel('Academic Level');
+      // Picking an option that's already chosen would untick it, so check first.
+      const hasLevel = (document.body.innerText || '').split('\n').some((l) => l.trim() === job.level);
+      if (level && !hasLevel) await pickInPrompt(level, job.level, (t) => t === job.level);
+    }
+    okButton().click();
+    await waitFor(() => stage() === 'catalog', 20000);
+  }
+
+  // View My Saved Schedules: open Add Course Sections for the schedule named job.target.
+  async function openAddFromList(job) {
+    await sleep(1000);
+    const row = await waitFor(() => [...document.querySelectorAll('table tbody tr')]
+      .find((tr) => [...tr.querySelectorAll('td')].some((td) => td.innerText.trim() === job.target) && visible(tr)), 10000);
+    if (!row) throw new Error(`Couldn't find the saved schedule "${job.target}" in View My Saved Schedules.`);
+    const actionsButton = [...row.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Actions');
+    if (!actionsButton) throw new Error(`Couldn't find the Actions button for "${job.target}".`);
+    actionsButton.click();
+    const option = await waitFor(() => [...document.querySelectorAll('[data-automation-id=dropdown-option], [role=option], [role=menuitem]')]
+      .find((o) => visible(o) && o.textContent.trim() === 'Add Course Sections'), 10000);
+    if (!option) throw new Error('Workday didn\u2019t offer Add Course Sections for that saved schedule.');
+    option.click();
+    await waitFor(() => stage() === 'search', 20000);
   }
 
   const startsWithSection = (text, label) => text.startsWith(`${label} - `) || text === label;
@@ -263,7 +326,11 @@
         const where = stage();
         const creating = job.create && !job.created;
 
-        if (where === 'catalog' && creating && job.step !== 'opened') {
+        if (where === 'catalogForm' && creating) {
+          await fillCatalogForm(job);
+        } else if (where === 'planList' && !creating && job.target) {
+          await openAddFromList(job);
+        } else if (where === 'catalog' && creating && job.step !== 'opened') {
           const result = await openFromCatalog(item);
           if (result) {
             // Can't create the schedule without its first class: stop and say why.
@@ -302,6 +369,8 @@
         } else if (where === 'form' && !creating) {
           buttonWithText('Choose Times').click();
           await waitFor(() => stage() === 'choose', 15000);
+        } else if (where === 'search' && !creating && job.step !== 'picked' && job.target && job.index === 0 && job.results.length === 0 && scheduleName() !== job.target) {
+          throw new Error(`This page adds to "${scheduleName()}", not "${job.target}". Open "${job.target}" instead, or start again.`);
         } else if (where === 'search' && !creating && job.step !== 'picked') {
           const result = await searchAndPick(item);
           if (result) await record(job, item, result);
@@ -354,13 +423,19 @@
 
   // items: [{ course: "PHYS 31", labels: ["PHYS 31-4", "PHYS 31-15"] }]
   // createName: make a new saved schedule with this name (from the course search page).
-  async function start({ period, items, createName }) {
+  // target: the name of an existing saved schedule to add to.
+  // url: a Workday page to open first when the student isn't on the right one.
+  // level: the Academic Level for the course search form.
+  async function start({ period, items, createName, target, url, level }) {
     const job = {
-      schedule: createName || scheduleName(), period, items, index: 0, results: [], state: 'running', step: null, startedAt: Date.now(),
+      schedule: createName || target || scheduleName(), period, items, index: 0, results: [], state: 'running', step: null, startedAt: Date.now(),
+      target: target || null, level: level || null,
       ...(createName ? { create: { name: createName }, created: false } : {}),
     };
     await save(job);
-    run();
+    const ready = createName ? ['catalog', 'catalogForm'] : ['planList', 'search'];
+    if (url && !ready.includes(stage())) location.href = url;
+    else run();
   }
 
   // Carry on after a stop, from the class it stopped at.
