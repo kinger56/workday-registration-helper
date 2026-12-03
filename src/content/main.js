@@ -67,7 +67,13 @@
       school,
       programs,
       courseData,
-      onSavePrefs: act((prefs) => SRH.store.setPrefs(prefs)),
+      // The survey: preferences plus the quarter being planned.
+      onSavePrefs: act(async ({ term, ...prefs }) => {
+        await SRH.store.setPrefs(prefs);
+        if (term) await SRH.store.setTerm(term);
+      }),
+      onSetTerm: act((term) => SRH.store.setTerm(term)),
+      onUseEmpty: act(() => SRH.store.useEmpty()),
       onBuilderAdd: act((ids, replaces) => SRH.store.builderAdd(ids, replaces)),
       onBuilderRemove: act((course) => SRH.store.builderRemove(course)),
       onBuilderReset: act(() => SRH.store.builderReset()),

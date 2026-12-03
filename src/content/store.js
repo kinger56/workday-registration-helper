@@ -17,8 +17,9 @@
     // prefs: answers to the preferences questions ({ year, units, earliest, latest, daysOff }), null until saved
     // builders: "your new schedule" for each saved schedule, by plan key ({ period, sectionIds }).
     //   It starts as a copy of the saved schedule and changes as backups are swapped in.
-    //   "scratch" is one built without a saved schedule.
-    return { sections: {}, plans: {}, registered: {}, activePlan: null, program: null, detectedProgram: null, credits: [], prefs: null, builders: {} };
+    //   "scratch|<term>" is one started empty for a quarter.
+    // term: the quarter being planned, e.g. "Spring 2027 Quarter".
+    return { sections: {}, plans: {}, registered: {}, activePlan: null, program: null, detectedProgram: null, credits: [], prefs: null, builders: {}, term: null };
   }
 
   async function load() {
@@ -30,15 +31,26 @@
 
   // The key of the new schedule being worked on, and the schedule itself. Until the
   // student changes something, it is the saved schedule as it is.
+  // The quarter being planned: the one chosen, else the open saved schedule's.
+  function currentTerm(state) {
+    const plan = state.activePlan && state.plans[state.activePlan];
+    return state.term || (plan ? plan.period : null);
+  }
+
   function builderKey(state) {
-    return state.activePlan && state.plans[state.activePlan] ? state.activePlan : 'scratch';
+    const term = currentTerm(state);
+    const plan = state.activePlan && state.plans[state.activePlan];
+    if (plan && (!term || plan.period === term)) return state.activePlan;
+    return term ? `scratch|${term}` : null;
   }
 
   function currentBuilder(state) {
     const key = builderKey(state);
+    if (!key) return null;
     if (state.builders[key]) return { key, ...state.builders[key], edited: true };
     const plan = state.plans[key];
-    return plan ? { key, period: plan.period, sectionIds: plan.sectionIds.slice(), edited: false } : null;
+    if (plan) return { key, period: plan.period, sectionIds: plan.sectionIds.slice(), edited: false };
+    return { key, period: currentTerm(state), sectionIds: [], edited: false };
   }
 
   async function save(state) {
@@ -57,8 +69,14 @@
       const period = page.sections[0].period;
       const key = `${period}|${page.planName}`;
       state.plans[key] = { name: page.planName, period, sectionIds: page.sections.map((s) => s.id), seenAt: now };
-      state.activePlan = key;
+      // Opening a saved schedule makes it the one being planned. Re-reading the same page
+      // (Workday redraws often) doesn't undo a choice made in the panel since.
+      if (state.lastPlanPage !== key) {
+        state.activePlan = key;
+        state.term = period;
+      }
     }
+    state.lastPlanPage = page.kind === 'plan' && page.sections.length ? `${page.sections[0].period}|${page.planName}` : null;
 
     if (page.kind === 'registered') {
       const byPeriod = {};
@@ -75,6 +93,7 @@
   async function setActivePlan(key) {
     const state = await load();
     state.activePlan = key;
+    if (key && state.plans[key]) state.term = state.plans[key].period;
     await save(state);
     return state;
   }
@@ -101,8 +120,10 @@
     if (!adding.length) return;
     let b = currentBuilder(s);
     if (!b || b.period !== adding[0].period) {
-      s.activePlan = b && b.period !== adding[0].period ? null : s.activePlan;
-      b = { key: 'scratch', period: adding[0].period, sectionIds: [] };
+      // Sections from another quarter: plan that quarter instead, starting empty.
+      s.term = adding[0].period;
+      s.activePlan = null;
+      b = currentBuilder(s);
     }
     const courses = new Set(adding.map((x) => x.course).concat(replaces ? [replaces] : []));
     const sectionIds2 = b.sectionIds
@@ -116,11 +137,22 @@
   });
   // Undo every change: back to the saved schedule as it is in Workday.
   const builderReset = () => update((s) => { delete s.builders[builderKey(s)]; });
+  // Plan a quarter. Keeps the open saved schedule only if it's for that quarter.
+  const setTerm = (term) => update((s) => {
+    s.term = term;
+    const plan = s.activePlan && s.plans[s.activePlan];
+    if (plan && plan.period !== term) s.activePlan = null;
+  });
+  // Start an empty schedule for the current quarter instead of a saved schedule.
+  const useEmpty = () => update((s) => {
+    s.term = currentTerm(s);
+    s.activePlan = null;
+  });
 
   async function clear() {
     await chrome.storage.local.remove(KEY);
     return empty();
   }
 
-  root.SRH = Object.assign(root.SRH || {}, { store: { useSchool, load, record, setActivePlan, setProgram, setDetectedProgram, addCredit, removeCredit, setPrefs, builderAdd, builderRemove, builderReset, currentBuilder, clear } });
+  root.SRH = Object.assign(root.SRH || {}, { store: { useSchool, load, record, setActivePlan, setProgram, setDetectedProgram, addCredit, removeCredit, setPrefs, builderAdd, builderRemove, builderReset, currentBuilder, currentTerm, setTerm, useEmpty, clear } });
 })(globalThis);

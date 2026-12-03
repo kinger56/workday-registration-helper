@@ -13,18 +13,31 @@
     ['PHYS 31-21', 'Laboratory', 'Waitlist', '25/24', 'T | 3:30 PM - 5:30 PM', 'RM 2319 SCDI'],
     ['CHEM 11-3', 'Lecture', 'Open', '80/90', 'T Th | 10:00 AM - 11:40 AM', 'RM 3115 SCDI'],
     ['CHEM 11-20', 'Laboratory', 'Open', '18/24', 'W | 5:30 PM - 8:15 PM', 'RM 1307 SCDI'],
+    // Other classes offered that quarter, for the "reach your units goal" suggestions.
+    ['CSEN 19-1', 'Lecture', 'Open', '30/40', 'M W F | 10:30 AM - 11:35 AM', 'RM 206 Heafey'],
+    ['MATH 14-2', 'Lecture', 'Open', '25/35', 'T Th | 2:00 PM - 3:40 PM', 'RM 102 Kenna'],
+    ['RSOC 9-1', 'Lecture', 'Open', '20/30', 'T Th | 12:10 PM - 1:50 PM', 'RM 108 Kenna'],
+    ['ENGR 1-3', 'Lecture', 'Open', '50/60', 'T | 9:00 AM - 9:50 AM', 'RM 1302 SCDI'],
   ];
+  const TITLES = {
+    PHYS: 'Physics for Scientists and Engineers I', CHEM: 'General Chemistry I', CSEN: 'Discrete Mathematics',
+    MATH: 'Calculus and Analytic Geometry IV', RSOC: 'Ways of Understanding Religions', ENGR: 'Introduction to Engineering',
+  };
+  const TAGS = {
+    PHYS: 'Core Explorations :: Natural Science', CHEM: 'Core Explorations :: Natural Science',
+    RSOC: 'Core Foundations :: Religion, Theology and Culture 1',
+  };
   const now = Date.now() - 4 * 60000;
   const sections = {};
   for (const [id, format, status, cap, when, room] of rows) {
     const s = SRH.normalizeSection({
-      'Course Section': `${id} - ${id.startsWith('PHYS') ? 'Physics for Scientists and Engineers I' : 'General Chemistry I'}`,
+      'Course Section': `${id} - ${TITLES[id.split(' ')[0]]}`,
       'Instructional Format': format,
       'Section Status': status,
       'Enrolled/Capacity': cap,
       'Meeting Patterns': when,
       Locations: room,
-      'Course Tags': 'Core Explorations :: Natural Science',
+      'Course Tags': TAGS[id.split(' ')[0]] || '',
       'Start Date': '01/07/2030',
       'End Date': '03/22/2030',
       'Academic Period': P,

@@ -167,26 +167,27 @@
   }
 
   // Put these sections in the new schedule, in place of `replaces` (or their own course).
-  function swapButton(sections, replaces) {
+  function swapButton(sections, replaces, label = 'Swap in') {
     const inBuilder = sections.every((s) => builderIds.has(s.id));
     if (inBuilder) return h('span', { class: 'tag' }, '✓ In your new schedule');
     return h('button', {
       class: 'primary',
-      title: 'Use this in your new schedule instead',
+      title: label === 'Add' ? 'Add this class to your new schedule' : 'Use this in your new schedule instead',
       onclick: () => actions.onBuilderAdd(sections.map((s) => s.id), replaces),
-    }, 'Swap in');
+    }, label);
   }
 
   // One backup: what it is, when it meets, seats, and a Swap in button. Everything else
   // (instructor, when the seats were seen) is in the tooltip.
-  function backupCard(option, { why, eligibility, replaces } = {}) {
+  function backupCard(option, { why, eligibility, replaces, add, detail } = {}) {
     const secs = option.sections;
     const bits = [whenText(secs)];
     if (option.waitlist) bits.push('waitlist only');
     else if (typeof option.seatsLeft === 'number') bits.push(`${option.seatsLeft} seat${option.seatsLeft === 1 ? '' : 's'} left`);
     const tip = secs.map((s) => `${s.course}-${s.section} ${s.format}${s.instructor ? ` · ${s.instructor}` : ''} · seen ${ago(s.seenAt)}`).join('\n');
     return h('div', { class: 'card', title: tip },
-      h('div', { class: 'line' }, h('code', null, labelOf(secs)), why ? h('span', { class: 'tag' }, why) : '', h('span', { class: 'grow' }), swapButton(secs, replaces)),
+      h('div', { class: 'line' }, h('code', null, labelOf(secs)), why ? h('span', { class: 'tag' }, why) : '', h('span', { class: 'grow' }), swapButton(secs, replaces, add ? 'Add' : 'Swap in')),
+      detail ? h('div', { class: 'meta' }, detail) : '',
       h('div', { class: 'meta' }, bits.join(' · ')),
       option.prefIssues && option.prefIssues.length ? h('div', { class: 'meta issue' }, `Doesn't fit your preferences: ${option.prefIssues.join(', ')}`) : '',
       option.stale ? h('div', { class: 'meta issue' }, `Seats seen ${ago(secs[0].seenAt)}. Reopen the course search to check.`) : '',
@@ -316,6 +317,96 @@
     if (notes.length) out.push(h('p', { class: 'note small' }, `${notes.join(' · ')}.`));
     if (r.hidden && r.hidden.length) out.push(hiddenList(r.hidden, 'class'));
     return out;
+  }
+
+  // ---- quarters ----
+  const SEASONS = ['Winter', 'Spring', 'Summer', 'Fall'];
+
+  // This quarter and the next few, plus any quarter seen in Workday, in time order.
+  function termChoices(state) {
+    const seen = new Set();
+    for (const p of Object.values(state.plans)) seen.add(p.period);
+    for (const k of Object.keys(state.registered)) seen.add(k);
+    for (const sec of Object.values(state.sections)) if (sec.period && sec.period !== 'Unknown period') seen.add(sec.period);
+    const now = new Date();
+    let y = now.getFullYear();
+    let i = now.getMonth() < 3 ? 0 : now.getMonth() < 6 ? 1 : now.getMonth() < 8 ? 2 : 3;
+    const nowRank = y * 10 + i + 1;
+    if (![...seen].some((t) => /semester/i.test(t))) {
+      for (let n = 0; n < 5; n++) {
+        seen.add(`${SEASONS[i]} ${y} Quarter`);
+        i += 1;
+        if (i === 4) { i = 0; y += 1; }
+      }
+    }
+    return [...seen].filter(Boolean)
+      .filter((t) => (SRH.periodRank(t) || nowRank) >= nowRank)
+      .sort((a, b) => (SRH.periodRank(a) || 0) - (SRH.periodRank(b) || 0));
+  }
+
+  // The first quarter after this one: the usual one to plan.
+  function nextTerm(state) {
+    const list = termChoices(state);
+    return list[1] || list[0] || null;
+  }
+
+  // Classes to add when the week is below the units goal: ones the major still needs
+  // (else ones with a Core tag), offered this quarter with open seats, that fit the
+  // week and the preferences, and that the student can take.
+  function fillSuggestions(state, builderSections, term, eligible, courseData) {
+    const goal = state.prefs && state.prefs.units;
+    const { total } = unitsFor(builderSections, courseData);
+    if (!goal || total >= goal || !term) return { needed: 0, list: [], seenAny: false };
+    const known = Object.values(state.sections);
+    const inTerm = known.filter((x) => x.period === term);
+    const taken = new Set(builderSections.map((x) => x.course));
+    const byCourse = new Map();
+    for (const sec of inTerm) {
+      if (taken.has(sec.course)) continue;
+      if (!byCourse.has(sec.course)) byCourse.set(sec.course, []);
+      byCourse.get(sec.course).push(sec);
+    }
+    const remaining = goal - total;
+    const list = [];
+    for (const [course, secs] of byCourse) {
+      const toward = SRH.countsToward(currentEvaluation, course);
+      const tag = (secs.find((x) => x.tags && x.tags.length) || {}).tags;
+      if (!toward.length && !tag) continue;
+      const check = eligible ? eligible(course, term) : { state: 'ok' };
+      if (check.state === 'taken' || check.state === 'blocked') continue;
+      const formats = [...new Set(secs.map((x) => x.format))];
+      const [best] = SRH.findCourseOptions({ course, period: term, formats, known, fixed: builderSections, limit: 1, prefs: state.prefs });
+      if (!best || best.waitlist || (best.prefIssues && best.prefIssues.length)) continue;
+      const units = Math.max(...secs.map((x) => parseFloat(x.units) || 0)) || SRH.catalogUnits(courseData, course) || 0;
+      list.push({ course, best, units, check, toward, tag: tag ? tag[0].split('::').pop().trim() : null });
+    }
+    // Major classes first, then ones whose units fit what's left, then more seats.
+    const fits = (x) => (x.units && x.units <= remaining ? 1 : 0);
+    list.sort((a, b) => (b.toward.length > 0) - (a.toward.length > 0)
+      || fits(b) - fits(a)
+      || (b.best.seatsLeft || 0) - (a.best.seatsLeft || 0));
+    return { needed: remaining, list: list.slice(0, 4), seenAny: inTerm.length > 0 };
+  }
+
+  function fillBlock(fill, term) {
+    if (!fill.needed) return '';
+    const wrap = h('div', { class: 'card' }, h('strong', null, `Add ${fill.needed} more unit${fill.needed === 1 ? '' : 's'} to reach your goal`));
+    if (fill.list.length) {
+      wrap.append(h('div', { class: 'meta' }, `Open seats in ${term}, fit your week and your times:`));
+      for (const x of fill.list) {
+        wrap.append(backupCard(x.best, {
+          add: true,
+          eligibility: x.check,
+          why: x.toward.length ? 'your major' : x.tag,
+          detail: `${x.units ? `${x.units} unit${x.units === 1 ? '' : 's'}` : 'units unknown'}${x.toward.length ? ` · counts toward ${x.toward[0]}` : ''}`,
+        }));
+      }
+    } else {
+      wrap.append(h('p', { class: 'note small' }, fill.seenAny
+        ? `None of the classes I've seen for ${term} fit. Search ${catalogName} for more (for example your major's classes), then come back.`
+        : `Open ${catalogName} for ${term} and search the classes you want (for example your major's). I'll suggest ones that fit.`));
+    }
+    return wrap;
   }
 
   // ---- one class that didn't register, with its backups ----
@@ -501,10 +592,9 @@
     return `Your preferences: ${parts.join(' · ') || 'none set'}`;
   }
 
-  function prefsBlock(state, onSavePrefs) {
+  function prefsBlock(state, onSavePrefs, { title = 'Your preferences', lead = 'Backups are picked to fit these. Your year is used for class-standing prerequisites.', term, onSaved } = {}) {
     const p = state.prefs || {};
-    const wrap = h('div', null, h('h2', null, 'Your preferences'),
-      h('p', { class: 'lead' }, 'Backups are picked to fit these. Your year is used for class-standing prerequisites.'));
+    const wrap = h('div', null, h('h2', null, title), h('p', { class: 'lead' }, lead));
 
     const select = (value, options) => {
       const el = h('select', null, options.map(([v, label]) => {
@@ -514,6 +604,8 @@
       }));
       return el;
     };
+    const quarters = termChoices(state);
+    const quarter = select(term || nextTerm(state) || '', quarters.map((t) => [t, t.replace(/ Quarter$/, '')]));
     const year = select(p.year || '', [['', 'Choose…'], ...Object.entries(YEAR_LABEL)]);
     const units = h('input', { type: 'number', min: '1', max: '30', placeholder: '16', value: p.units || '' });
     const earliest = select(p.earliest ?? '', [['', 'Any time'], ...timeChoices(state, 'start').map((m) => [m, SRH.formatClock(m)])]);
@@ -527,6 +619,7 @@
     const save = () => {
       const num = (el) => (el.value === '' ? null : Number(el.value));
       onSavePrefs({
+        term: quarter.value || null,
         year: year.value || null,
         units: num(units),
         earliest: num(earliest),
@@ -534,11 +627,13 @@
         daysOff: dayBoxes.map((l) => l.firstChild).filter((b) => b.checked).map((b) => b.value),
       });
       prefsSaved = true;
+      if (onSaved) onSaved();
     };
 
     wrap.append(h('div', { class: 'form' },
+      h('span', null, 'Quarter'), quarter,
       h('span', null, 'Your year'), year,
-      h('span', null, 'Units per term'), h('div', { class: 'units' }, units),
+      h('span', null, 'Units goal'), h('div', { class: 'units' }, units, 'units'),
       h('span', null, 'Earliest class'), earliest,
       h('span', null, 'Done by'), latest,
       h('span', null, 'Days off'), h('div', { class: 'days' }, dayBoxes),
@@ -582,19 +677,20 @@
 
   // ---- tabs and the four steps ----
   // "Fix" only appears after registering, for classes that didn't register.
-  const STEPS_BEFORE = [['plan', 'Pick a plan'], ['week', 'Check your week'], ['save', 'Save to Workday']];
-  const STEPS_AFTER = [['plan', 'Pick a plan'], ['fix', 'Fix what didn\u2019t register'], ['week', 'Check your week'], ['save', 'Save to Workday']];
+  const STEPS_BEFORE = [['you', 'You & quarter'], ['plan', 'Pick a plan'], ['week', 'Your week'], ['save', 'Save to Workday']];
+  const STEPS_AFTER = [['you', 'You & quarter'], ['plan', 'Pick a plan'], ['fix', 'Fix what didn\u2019t register'], ['week', 'Your week'], ['save', 'Save to Workday']];
   let tab = 'schedule';
   let step = null; // a step id, or null = choose automatically
   let target = null; // the existing saved schedule picked to add to
+  const emptyChosen = new Set(); // empty schedules the student chose to start from
   let stepFor = null; // the new schedule the chosen step belongs to
   let newName = null; // the name typed for a new saved schedule
   // Workday pages that are part of saving (the course search alone isn't: you may be browsing).
   const SAVING_STAGES = ['search', 'choose', 'saved', 'form', 'create', 'section'];
 
-  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
+  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
     if (school && school.catalogReports.length) catalogName = school.catalogReports[0];
-    actions = { onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving };
+    actions = { onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty };
     const host = document.createElement('srh-panel');
     const shadow = host.attachShadow({ mode: 'open' });
     shadow.append(h('style', null, CSS));
@@ -644,6 +740,7 @@
       const plan = builder ? state.plans[builder.key] : null;
       const builderSections = builder ? builder.sectionIds.map((id) => state.sections[id]).filter(Boolean) : [];
       const original = new Set(plan ? plan.sectionIds : []);
+      const originalCourses = new Set([...original].map((id) => (state.sections[id] || {}).course));
       // Courses whose sections the student swapped, e.g. PHYS 31 -> [31-4, 31-15].
       const changed = new Map();
       for (const sec of builderSections) {
@@ -664,9 +761,11 @@
       const key = builder ? builder.key : null;
       if (key !== stepFor) { step = null; stepFor = key; }
       const job = savingContext.job;
+      const term = builder ? builder.period : state.term || null;
       const auto = SAVING_STAGES.includes(savingContext.stage) || (job && job.state === 'running') ? 'save'
-        : !builder ? 'plan'
-          : after && problems.length ? 'fix' : 'week';
+        : !state.prefs || !term ? 'you'
+          : !builder || (!builder.sectionIds.length && !builder.edited && !emptyChosen.has(builder.key)) ? 'plan'
+            : after && problems.length ? 'fix' : 'week';
       const current = step && ids.includes(step) ? step : auto;
       const at = ids.indexOf(current);
       if (SAVING_STAGES.includes(savingContext.stage) && tab !== 'schedule' && step == null) tab = 'schedule';
@@ -696,7 +795,7 @@
         if (needed) body.append(needed);
         else if (page.kind !== 'catalog') body.append(h('p', { class: 'note small' }, `Open ${catalogName} to see which classes there count toward your major.`));
       } else if (tab === 'settings') {
-        body.append(prefsBlock(state, onSavePrefs));
+        body.append(prefsBlock(state, onSavePrefs, { term }));
         body.append(h('p', { class: 'note small' }, school && school.known
           ? `School: ${school.name}`
           : `School: ${school ? school.tenant : 'unknown'} (no school settings yet, using the general rules)`));
@@ -708,30 +807,40 @@
           class: i === at ? 'on' : i < at ? 'past' : '',
           onclick: () => go(() => { step = id; }),
         }, h('b', null, String(i + 1)), label))));
+        if (term && current !== 'you') {
+          body.append(h('p', { class: 'note small' }, 'Planning ', h('strong', null, term), ' · ',
+            h('a', { href: '#', onclick: (e) => { e.preventDefault(); go(() => { step = 'you'; }); } }, 'change')));
+        }
         const nav = (back, next, nextLabel = 'Next') => h('div', { class: 'nav' },
           back ? h('button', { onclick: () => go(() => { step = ids[at - 1]; }) }, 'Back') : h('span'),
           next ? h('button', { class: 'primary', onclick: () => go(() => { step = ids[at + 1]; }) }, nextLabel) : h('span'));
 
-        if (current === 'plan') {
-          body.append(h('h2', null, 'Which saved schedule are you registering with?'),
-            h('p', { class: 'lead' }, "I'll make a copy here called your new schedule. Your saved schedule in Workday doesn't change until the last step."));
-          const plans = Object.entries(state.plans).sort((a, b) => b[1].seenAt - a[1].seenAt);
+        if (current === 'you') {
+          body.append(prefsBlock(state, onSavePrefs, {
+            title: 'First, a few questions',
+            lead: 'Which quarter you\u2019re planning, and what you want. Everything after this is picked to fit.',
+            term,
+            onSaved: () => { step = 'plan'; },
+          }));
+        } else if (current === 'plan') {
+          body.append(h('h2', null, `Start from which schedule?`),
+            h('p', { class: 'lead' }, "Pick a saved schedule to start from, or start empty and add classes. Nothing changes in Workday until the last step."));
+          const plans = Object.entries(state.plans).filter(([, p]) => !term || p.period === term).sort((a, b) => b[1].seenAt - a[1].seenAt);
           if (!plans.length) {
-            body.append(h('ol', { class: 'how' },
-              h('li', null, 'Open ', h('a', { href: savedSchedulesLink() }, 'View My Saved Schedules'), ' in Workday.'),
-              h('li', null, "Click a saved schedule's name. It shows up here.")));
+            body.append(h('p', { class: 'note' }, `No saved schedules for ${term || 'this quarter'} yet. To use one, open `,
+              h('a', { href: savedSchedulesLink() }, 'View My Saved Schedules'), ' and click its name.'));
           }
           for (const [k, p] of plans) {
             const on = builder && builder.key === k;
             body.append(h('div', { class: `plan-row${on ? ' on' : ''}` },
               h('div', { class: 'grow' }, h('strong', null, p.name), h('div', { class: 'meta' }, `${p.period} · ${new Set(p.sectionIds.map((id) => (state.sections[id] || {}).course)).size} classes`)),
-              on ? h('span', { class: 'tag' }, '✓ Using') : h('button', { onclick: () => onSelectPlan(k) }, 'Use this')));
+              on ? h('span', { class: 'tag' }, '✓ Using') : h('button', { onclick: () => go(() => { step = null; onSelectPlan(k); }) }, 'Use this')));
           }
-          if (!state.prefs) {
-            body.append(h('p', { class: 'note warn' }, 'Tip: tell me your year, units and times in ',
-              h('a', { href: '#', onclick: (e) => { e.preventDefault(); go(() => { tab = 'settings'; }); } }, 'Settings'), ' so backups fit you.'));
-          }
-          body.append(nav(false, !!builder));
+          const emptyOn = builder && builder.key.startsWith('scratch|');
+          body.append(h('div', { class: `plan-row${emptyOn ? ' on' : ''}` },
+            h('div', { class: 'grow' }, h('strong', null, 'Start empty'), h('div', { class: 'meta' }, `Build ${term || 'the quarter'} from scratch with suggested classes`)),
+            emptyOn ? h('span', { class: 'tag' }, '✓ Using') : h('button', { onclick: () => { emptyChosen.add(`scratch|${term}`); actions.onUseEmpty(); } }, 'Start empty')));
+          body.append(nav(true, !!builder));
         } else if (current === 'fix') {
           body.append(h('h2', null, problems.length ? `${problems.length} class${problems.length === 1 ? '' : 'es'} didn’t register` : 'Everything registered'),
             h('p', { class: 'lead' }, 'Compared with View My Courses. Swap in a backup for anything that didn’t register.'));
@@ -748,7 +857,8 @@
         } else if (current === 'week') {
           body.append(h('h2', null, 'Your new schedule'));
           if (!builderSections.length) {
-            body.append(h('p', { class: 'lead' }, 'Pick a saved schedule in step 1 first.'));
+            body.append(h('p', { class: 'lead' }, `No classes yet for ${term || 'this quarter'}. Add some below, or go back and pick a saved schedule.`));
+            body.append(fillBlock(fillSuggestions(state, builderSections, term, eligible, courseData), term));
           } else {
             const courses = [...new Set(builderSections.map((x) => x.course))];
             const colorOf = (course) => COLORS[courses.indexOf(course) % COLORS.length];
@@ -766,7 +876,7 @@
               const row = h('div', { class: 'pick' },
                 h('span', { class: 'dot', style: `background:${colorOf(course)}` }),
                 h('div', { class: 'grow' },
-                  h('div', null, h('code', null, labelOf(mine)), changed.has(course) ? h('span', { class: 'tag' }, 'swapped in') : ''),
+                  h('div', null, h('code', null, labelOf(mine)), changed.has(course) ? h('span', { class: 'tag' }, originalCourses.has(course) ? 'swapped in' : 'added') : ''),
                   h('div', { class: 'meta' }, mine[0].title),
                   full.length ? h('div', { class: 'warn-text meta' }, `${full.map((x) => `${x.course}-${x.section} is ${x.status.toLowerCase()}`).join(', ')}, so this won’t register as is.`) : '',
                   r ? (() => {
@@ -779,6 +889,7 @@
             }
             const units = unitsNote('Total', builderSections, courseData, state.prefs);
             if (units) body.append(units);
+            body.append(fillBlock(fillSuggestions(state, builderSections, term, eligible, courseData), term));
             if (changed.size) {
               body.append(h('div', { class: 'line' }, h('span', { class: 'grow' }), h('button', { onclick: () => actions.onBuilderReset() }, 'Undo my changes')));
             }
