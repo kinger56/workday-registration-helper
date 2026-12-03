@@ -167,3 +167,13 @@ test('backups the student cannot take are hidden and listed with the reason', ()
   assert.deepEqual(r.tagOptions.map((o) => o.course), ['DEF 2']);
   assert.deepEqual(r.hidden, [{ course: 'GHI 3', state: 'blocked', reason: 'Needs GHI 2' }]);
 });
+
+test('taking a class means its one-way prerequisites are done', () => {
+  const taken = [t('MATH 12', 'in-progress'), t('CSEN 12', 'planned', 'Winter 2031 Quarter')];
+  const implied = E.impliedCredits(taken, scu).map((x) => x.course);
+  assert.ok(implied.includes('MATH 11'), 'MATH 12 needs MATH 11');
+  assert.ok(implied.includes('CSEN 11'), 'CSEN 12 needs CSEN 11');
+  assert.ok(!implied.includes('MATH 12'), 'already there');
+  // "CSEN 12 or CSCI 61" has two ways in, so neither is assumed.
+  assert.ok(!E.impliedCredits([t('CSEN 79', 'done')], scu).some((x) => x.course === 'CSEN 12' || x.course === 'CSCI 61'));
+});

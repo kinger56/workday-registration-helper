@@ -99,7 +99,30 @@
     };
   }
 
-  const api = { YEARS, periodRank, academicYear, yearIn, catalogUnits, checkCourse };
+  // Classes the student must have done to be taking what they're taking: MATH 12 means
+  // MATH 11 is done (AP credit Workday doesn't show, for example). Only prerequisites with
+  // one possible course count, followed down the chain. Returns extra taken entries.
+  function impliedCredits(taken, data) {
+    if (!data || !data.courses) return [];
+    const have = new Set(taken.map((t) => key(t.course)));
+    const out = [];
+    const queue = taken.map((t) => key(t.course));
+    while (queue.length) {
+      const c = lookup(data, queue.shift());
+      if (!c || !c.all) continue;
+      for (const group of c.all) {
+        if (group.length !== 1) continue;
+        const pre = key(group[0]);
+        if (have.has(pre)) continue;
+        have.add(pre);
+        out.push({ course: pre, status: 'credit', implied: true });
+        queue.push(pre);
+      }
+    }
+    return out;
+  }
+
+  const api = { YEARS, periodRank, academicYear, yearIn, catalogUnits, checkCourse, impliedCredits };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SRH = Object.assign(root.SRH || {}, api);
 })(typeof globalThis !== 'undefined' ? globalThis : this);

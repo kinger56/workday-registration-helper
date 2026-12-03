@@ -25,7 +25,9 @@
   function takenCourses(state) {
     const ids = Object.values(state.registered).flatMap((r) => r.sectionIds);
     const sections = ids.map((id) => state.sections[id]).filter(Boolean);
-    return SRH.takenFromSections(sections, state.credits);
+    const taken = SRH.takenFromSections(sections, state.credits);
+    // Taking MATH 12 means MATH 11 is done, even if Workday doesn't list it.
+    return taken.concat(SRH.impliedCredits(taken, courseData));
   }
 
   function evaluateMajor(state, taken) {
