@@ -402,7 +402,9 @@
   //   registered: sections from View My Courses for the same period, or null if not seen yet
   //   known:      every section the extension has seen (latest copy of each)
   //   now:        the current time in ms, so tests can control what counts as stale
-  function analyzePlan({ plan, registered, known, now = Date.now() }) {
+  //   alternatives: optional ({ course, period, fixed, exclude }) => other courses that
+  //               fill the same major requirement (see src/lib/requirements.js)
+  function analyzePlan({ plan, registered, known, now = Date.now(), alternatives = null }) {
     const period = plan.length ? plan[0].period : null;
     const latest = new Map(known.map((s) => [s.id, s]));
     const current = (s) => ({ ...s, ...(latest.get(s.id) || {}) });
@@ -442,6 +444,7 @@
       const formats = [...new Set(sections.map((s) => s.format))];
       const options = findCourseOptions({ course, period, formats, known, fixed, now });
       const tagOptions = findTagAlternatives({ course, period, known, fixed, exclude, now });
+      const reqOptions = alternatives ? alternatives({ course, period, fixed, exclude }) : [];
       const seenOtherSections = known.some(
         (s) => s.course === course && s.period === period && !sections.some((p) => p.id === s.id)
       );
@@ -449,7 +452,7 @@
       const fullFormats = seenOtherSections
         ? formats.filter((f) => !known.some((s) => s.course === course && s.period === period && s.format === f && isUsable(s)))
         : [];
-      results.push({ ...base, state, options, tagOptions, seenOtherSections, fullFormats });
+      results.push({ ...base, state, options, tagOptions, reqOptions, seenOtherSections, fullFormats });
     }
 
     const order = { missing: 0, 'at-risk': 1, ok: 2, registered: 3 };

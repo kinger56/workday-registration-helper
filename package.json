@@ -5,7 +5,8 @@
   "description": "Chrome extension: finds open sections that fit your schedule when a Workday class is closed or didn't register.",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "package": "mkdir -p dist && rm -f dist/*.zip && zip -qr dist/workday-registration-helper-$npm_package_version.zip manifest.json src icons LICENSE PRIVACY.md -x '*.DS_Store' && unzip -l dist/workday-registration-helper-$npm_package_version.zip"
+    "package": "npm run -s manifest && mkdir -p dist && rm -f dist/*.zip && zip -qr dist/workday-registration-helper-$npm_package_version.zip manifest.json src icons LICENSE PRIVACY.md -x '*.DS_Store' && unzip -l dist/workday-registration-helper-$npm_package_version.zip",
+    "manifest": "node scripts/update-manifest.js"
   },
   "license": "MIT"
 }

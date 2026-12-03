@@ -45,6 +45,21 @@
       padding: 1px 6px; cursor: pointer; }
     button:hover { background: #eaeef2; }
     h4 { margin: 8px 0 2px; font-size: 12px; color: #57606a; }
+    .counts { font-size: 11px; color: #0969da; }
+    details.major { border: 1px solid #d0d7de; border-radius: 8px; padding: 6px 10px; margin-bottom: 10px; }
+    details.major summary { cursor: pointer; font-weight: 600; font-size: 12px; }
+    details.major select { margin-top: 8px; }
+    .req { padding: 5px 0; border-top: 1px solid #eaeef2; }
+    .req .state { margin-right: 6px; }
+    .req.done .state, .req.on-track .state { background: #dafbe1; color: #116329; }
+    .req.missing .state { background: #ffebe9; color: #cf222e; }
+    .req.manual .state { background: #eaeef2; color: #57606a; }
+    .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+    .chip { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid #d0d7de; border-radius: 10px; padding: 0 6px; display: inline-flex; gap: 4px; align-items: center; }
+    .chip button { border: 0; background: none; color: #0969da; padding: 0; font-size: 10px; }
+    .credit-row { display: flex; gap: 4px; margin-top: 6px; }
+    .credit-row input { flex: 1; font: inherit; font-size: 12px; padding: 2px 4px; }
+    a { color: #0969da; }
     footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px;
       color: #57606a; font-size: 11px; }
   `;
@@ -93,9 +108,11 @@
     const seen = SRH.isStale(s)
       ? h('span', { class: 'warn-text' }, `seen ${ago(s.seenAt)}, check again`)
       : `seen ${ago(s.seenAt)}`;
+    const toward = SRH.countsToward(currentEvaluation, s.course);
     return h('div', null,
       h('div', { class: 'line' }, h('code', null, `${s.course}-${s.section}`), h('span', { class: 'meta' }, s.format), seats, flag),
-      h('div', { class: 'meta' }, when, s.instructor ? ` · ${s.instructor}` : '', ' · ', seen)
+      h('div', { class: 'meta' }, when, s.instructor ? ` · ${s.instructor}` : '', ' · ', seen),
+      toward.length ? h('div', { class: 'counts' }, `Counts toward: ${toward.join('; ')}`) : null
     );
   }
 
@@ -143,6 +160,12 @@
         `Every ${r.course} ${which} section is closed right now. Join a waitlist or ask the department about adding you${r.tagOptions && r.tagOptions.length ? ', or pick a course below' : ''}.`));
     } else block.append(h('p', { class: 'note' }, `The open ${r.course} sections all clash with your other classes.`));
 
+    if (r.reqOptions && r.reqOptions.length) {
+      block.append(h('h4', null, 'Other courses that fill the same major requirement'));
+      for (const t of r.reqOptions) {
+        block.append(h('div', { class: 'meta' }, `${t.course} – ${t.title} (${t.requirement})`), optionBlock(t.option));
+      }
+    }
     if (r.tagOptions && r.tagOptions.length) {
       block.append(h('h4', null, 'Other courses with the same requirement tag'));
       for (const t of r.tagOptions) {
@@ -152,10 +175,98 @@
     return block;
   }
 
+  let currentEvaluation = null; // the student's major progress, for "Counts toward" labels
+  let majorOpen = false; // keep the major section open across re-draws
+
+  const REQ_LABEL = { done: 'Done', 'on-track': 'On track', missing: 'Needed', manual: 'Check' };
+
+  // "Your major": progress through the major's requirements, from View My Courses
+  // plus any AP/transfer credit the student marks.
+  function majorBlock({ state, evaluation, programs, onSelectProgram, onAddCredit, onRemoveCredit }) {
+    const wrap = h('details', { class: 'major' });
+    wrap.open = majorOpen;
+    wrap.addEventListener('toggle', () => { majorOpen = wrap.open; });
+    const c = evaluation && evaluation.counts;
+    wrap.append(h('summary', null, evaluation
+      ? `Your major: ${c.done} done, ${c.onTrack} on track, ${c.missing} still needed`
+      : programs.length ? 'Your major: choose it to see what you still need' : "Your major: this school's majors aren't added yet"));
+    if (!programs.length) return wrap;
+
+    const chosen = state.program || state.detectedProgram || '';
+    const select = h('select', { onchange: (e) => onSelectProgram(e.target.value) },
+      h('option', { value: '' }, 'Choose your major…'),
+      programs.slice().sort((a, b) => a.name.localeCompare(b.name)).map((p) => {
+        const opt = h('option', { value: p.id }, `${p.name}, ${p.catalogYear} catalog`);
+        if (p.id === chosen) opt.selected = true;
+        return opt;
+      }));
+    wrap.append(select);
+    if (!evaluation) return wrap;
+
+    const prog = evaluation.program;
+    wrap.append(h('p', { class: 'note small' },
+      'From the ', h('a', { href: prog.source, target: '_blank', rel: 'noopener' }, `${prog.catalogYear} Bulletin`),
+      '. Uses the classes in View My Courses (open it to update) and credit you mark. Grades are not checked. Not official: your Academic Progress page and advisor have the final say.'));
+    if (!prog.checked) {
+      wrap.append(h('p', { class: 'note warn' }, 'Not yet checked by a student in this major. Compare it with the Bulletin before relying on it.'));
+    }
+
+    for (const r of evaluation.requirements) {
+      const row = h('div', { class: `req ${r.state}` }, h('span', { class: 'state' }, REQ_LABEL[r.state]), r.label);
+      if (r.state === 'missing') {
+        if (r.need) {
+          row.append(h('div', { class: 'meta' }, r.remaining.join('; ')));
+        } else {
+          row.append(h('div', { class: 'chips' }, r.remainingSpecs.map((spec) => {
+            const code = Array.isArray(spec) ? spec[0] : spec;
+            return h('span', { class: 'chip' }, SRH.specLabel(spec),
+              h('button', { title: 'I have AP or transfer credit for this', onclick: () => onAddCredit(code) }, 'have credit'));
+          })));
+        }
+      }
+      if (r.note && r.state !== 'done') row.append(h('div', { class: 'note small' }, r.note));
+      wrap.append(row);
+    }
+
+    const input = h('input', { placeholder: 'Credit for another course, e.g. MATH 11' });
+    wrap.append(h('div', { class: 'credit-row' }, input,
+      h('button', { onclick: () => input.value.trim() && onAddCredit(input.value.trim().toUpperCase()) }, 'Add credit')));
+    if (state.credits.length) {
+      wrap.append(h('div', { class: 'chips' }, h('span', { class: 'meta' }, 'Marked as credit:'),
+        state.credits.map((code) => h('span', { class: 'chip' }, code,
+          h('button', { title: 'Remove', onclick: () => onRemoveCredit(code) }, '×')))));
+    }
+    return wrap;
+  }
+
+  // On a course search page: which classes shown count toward something still needed.
+  function neededOnPage(page, evaluation) {
+    if (page.kind !== 'catalog' || !evaluation || !page.sections.length) return null;
+    const groups = new Map();
+    for (const s of page.sections) {
+      const toward = SRH.countsToward(evaluation, s.course);
+      if (!toward.length) continue;
+      if (!groups.has(s.course)) groups.set(s.course, { title: s.title, toward, open: 0 });
+      if (s.status !== 'Closed') groups.get(s.course).open += 1;
+    }
+    if (!groups.size) {
+      return h('p', { class: 'note' }, 'None of the classes shown here count toward what you still need for your major.');
+    }
+    const block = h('div', { class: 'course ok' }, h('h4', null, 'Classes on this page you still need'));
+    for (const [course, g] of groups) {
+      block.append(h('div', { class: 'option' },
+        h('div', { class: 'line' }, h('code', null, course), h('span', { class: 'meta' }, g.title)),
+        h('div', { class: 'counts' }, `Counts toward: ${g.toward.join('; ')}`),
+        h('div', { class: 'line' }, h('span', { class: `meta${g.open ? '' : ' warn-text'}` },
+          g.open ? `${g.open} open section${g.open === 1 ? '' : 's'} shown` : 'All sections shown are closed'), copyButton(course))));
+    }
+    return block;
+  }
+
   // The course-search report that shows a table with seats at this school.
   let catalogName = 'Find Course Sections';
 
-  function create({ school, onSelectPlan, onClear }) {
+  function create({ school, programs = [], onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
     if (school && school.catalogReports.length) catalogName = school.catalogReports[0];
     const host = document.createElement('srh-panel');
     const shadow = host.attachShadow({ mode: 'open' });
@@ -193,8 +304,10 @@
       else panel.classList.toggle('collapsed');
     });
 
-    function render({ state, page, results }) {
+    function render({ state, page, results, evaluation }) {
+      currentEvaluation = evaluation || null;
       body.replaceChildren();
+      body.append(majorBlock({ state, evaluation, programs, onSelectProgram, onAddCredit, onRemoveCredit }));
       const plans = Object.entries(state.plans).sort((a, b) => b[1].seenAt - a[1].seenAt);
       const problems = results ? results.filter((r) => r.state === 'missing' || r.state === 'at-risk').length : 0;
       badge.textContent = problems;
@@ -210,6 +323,8 @@
         body.append(h('p', { class: 'note warn' },
           "I can see a table on this page but couldn't read any classes from it. Workday may have changed its layout, so my suggestions may be out of date until the extension is updated."));
       }
+      const needed = neededOnPage(page, evaluation);
+      if (needed) body.append(needed);
       if (page.sections.length) {
         body.append(h('p', { class: 'note' }, `Read ${page.sections.length} section${page.sections.length === 1 ? '' : 's'} from this page.`));
       }

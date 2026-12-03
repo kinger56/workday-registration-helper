@@ -12,7 +12,9 @@
   }
 
   function empty() {
-    return { sections: {}, plans: {}, registered: {}, activePlan: null };
+    // program: the major chosen in the panel (overrides the one read from Workday)
+    // detectedProgram: the major Workday shows; credits: AP/transfer credit the student marked
+    return { sections: {}, plans: {}, registered: {}, activePlan: null, program: null, detectedProgram: null, credits: [] };
   }
 
   async function load() {
@@ -58,10 +60,22 @@
     return state;
   }
 
+  async function update(change) {
+    const state = await load();
+    change(state);
+    await save(state);
+    return state;
+  }
+
+  const setProgram = (id) => update((s) => { s.program = id || null; });
+  const setDetectedProgram = (id) => update((s) => { s.detectedProgram = id; });
+  const addCredit = (code) => update((s) => { if (!s.credits.includes(code)) s.credits.push(code); });
+  const removeCredit = (code) => update((s) => { s.credits = s.credits.filter((c) => c !== code); });
+
   async function clear() {
     await chrome.storage.local.remove(KEY);
     return empty();
   }
 
-  root.SRH = Object.assign(root.SRH || {}, { store: { useSchool, load, record, setActivePlan, clear } });
+  root.SRH = Object.assign(root.SRH || {}, { store: { useSchool, load, record, setActivePlan, setProgram, setDetectedProgram, addCredit, removeCredit, clear } });
 })(globalThis);

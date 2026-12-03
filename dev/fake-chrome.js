@@ -1,5 +1,7 @@
 // Stand-in for chrome.storage so the demo page runs as a normal web page.
 // Data lives in memory and resets when the page reloads.
+// The demo acts as SCU's Workday so SCU's majors are available.
+window.SRH_DEMO_URL = 'https://www.myworkday.com/scu/d/demo.htmld';
 (function () {
   const memory = {};
   window.chrome = window.chrome || {};
