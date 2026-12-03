@@ -234,6 +234,11 @@
   // Where the student is in Workday decides what "Add to a Workday saved schedule" does.
   let savingContext = { job: null, stage: null, scheduleName: null };
 
+  function catalogLink() {
+    const tenant = location.pathname.split('/').filter(Boolean)[0] || '';
+    return `${location.origin}/${tenant}/d/search.htmld?q=${encodeURIComponent(catalogName)}`;
+  }
+
   function savedSchedulesLink() {
     const tenant = location.pathname.split('/').filter(Boolean)[0] || '';
     return `${location.origin}/${tenant}/d/search.htmld?q=View%20My%20Saved%20Schedules`;
@@ -245,7 +250,9 @@
     if (!job) return null;
     const total = job.items.length;
     const doneCount = job.results.length;
-    const title = job.state === 'running'
+    const title = job.state === 'running' && job.create && !job.created
+      ? `Creating "${job.create.name}" in Workday…`
+      : job.state === 'running'
       ? `Adding to "${job.schedule || 'saved schedule'}": ${doneCount} of ${total}`
       : job.state === 'done'
         ? `Finished adding to "${job.schedule || 'saved schedule'}"`
@@ -265,7 +272,8 @@
     });
     wrap.append(h('div', { class: 'row-buttons' }, job.state === 'running'
       ? h('button', { onclick: () => actions.onStopSaving() }, 'Stop')
-      : h('button', { onclick: () => actions.onDismissSaving() }, 'Close')));
+      : [job.state === 'stopped' && job.items[job.index] ? h('button', { class: 'primary', onclick: () => actions.onResumeSaving() }, 'Continue') : '',
+        h('button', { onclick: () => actions.onDismissSaving() }, 'Close')]));
     if (job.state === 'done') {
       wrap.append(h('p', { class: 'note small' }, 'Check it in ', h('a', { href: savedSchedulesLink() }, 'View My Saved Schedules'), '. Nothing was registered.'));
     }
@@ -565,10 +573,13 @@
   let tab = 'schedule';
   let step = null; // null = choose automatically
   let stepFor = null; // the new schedule the chosen step belongs to
+  let newName = null; // the name typed for a new saved schedule
+  // Workday pages that are part of saving (the course search alone isn't: you may be browsing).
+  const SAVING_STAGES = ['search', 'choose', 'saved', 'form', 'create', 'section'];
 
-  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
+  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
     if (school && school.catalogReports.length) catalogName = school.catalogReports[0];
-    actions = { onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving };
+    actions = { onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving };
     const host = document.createElement('srh-panel');
     const shadow = host.attachShadow({ mode: 'open' });
     shadow.append(h('style', null, CSS));
@@ -631,11 +642,11 @@
       const key = builder ? builder.key : null;
       if (key !== stepFor) { step = null; stepFor = key; }
       const job = savingContext.job;
-      const auto = savingContext.stage || (job && job.state === 'running') ? 3
+      const auto = SAVING_STAGES.includes(savingContext.stage) || (job && job.state === 'running') ? 3
         : !builder ? 0
           : problems.length ? 1 : 2;
       const current = step == null ? auto : step;
-      if (savingContext.stage && tab !== 'schedule' && step == null) tab = 'schedule';
+      if (SAVING_STAGES.includes(savingContext.stage) && tab !== 'schedule' && step == null) tab = 'schedule';
 
       body.replaceChildren();
       const tabButton = (id, label, count) => h('button', { class: tab === id ? 'on' : '', onclick: () => go(() => { tab = id; }) },
@@ -773,15 +784,40 @@
             } else if (savingContext.stage === 'choose' || savingContext.stage === 'saved') {
               body.append(h('p', { class: 'lead' }, 'Finish or cancel what’s open in Workday, then click Add Course Sections to come back to the search page.'));
             } else {
-              body.append(h('p', { class: 'lead' }, 'Your new schedule only lives in this panel. To register from it, put it into a Workday saved schedule:'),
+              const courseCount = new Set(builderSections.map((x) => x.course)).size;
+              body.append(h('p', { class: 'lead' }, 'Your new schedule only lives in this panel. To register from it, put it into a Workday saved schedule.'));
+
+              // A brand-new saved schedule, made from the course search.
+              const period = builder ? builder.period : '';
+              if (newName == null) newName = plan ? `${plan.name} (new)` : `My ${period.replace(/ Quarter| Semester/, '')} schedule`;
+              const nameInput = h('input', { value: newName, maxlength: '60', style: 'width:100%;box-sizing:border-box;font:inherit;padding:3px 6px;margin:4px 0' });
+              nameInput.addEventListener('input', () => { newName = nameInput.value; });
+              const create = h('div', { class: 'card' }, h('strong', null, 'Make a new saved schedule'),
+                h('div', { class: 'meta' }, 'Name'), nameInput);
+              const onCatalog = savingContext.stage === 'catalog';
+              const rightTerm = onCatalog && (document.body.innerText || '').includes(period);
+              if (onCatalog && rightTerm) {
+                create.append(h('button', {
+                  class: 'primary big',
+                  onclick: () => newName.trim() && actions.onSaveToWorkday(builderSections, newName.trim()),
+                }, `Create it with ${courseCount} class${courseCount === 1 ? '' : 'es'}`),
+                h('p', { class: 'note small' }, 'I open the first class, make the saved schedule with Workday’s Create button, then add the rest. Nothing gets registered.'));
+              } else if (onCatalog) {
+                create.append(h('p', { class: 'note warn' }, `This search isn't showing ${period}. Start a new search for ${period}, then come back here.`));
+              } else {
+                create.append(h('ol', { class: 'how' },
+                  h('li', null, 'Open ', h('a', { href: catalogLink() }, catalogName), ` for ${period}.`),
+                  h('li', null, 'A ', h('strong', null, 'Create'), ' button appears right here. Click it and I do the rest.')));
+              }
+              body.append(create);
+
+              // Or an existing one.
+              body.append(h('div', { class: 'card' }, h('strong', null, 'Or add to one you already have'),
                 h('ol', { class: 'how' },
                   h('li', null, 'Open ', h('a', { href: savedSchedulesLink() }, 'View My Saved Schedules'), '.'),
-                  h('li', null, 'Next to the saved schedule you want to fill, click ', h('strong', null, 'Actions → Add Course Sections'), '.'),
-                  h('li', null, 'An ', h('strong', null, 'Add'), ' button appears right here. Click it and I add every class for you.')),
-                h('p', { class: 'note small' }, plan
-                  ? `Using "${plan.name}" itself? Only the classes you swapped in are added.`
-                  : ''),
-                h('p', { class: 'note small' }, 'Want a fresh saved schedule? In Workday, open any section, click Add to Saved Schedule and choose Create, then follow 2 and 3 above.'));
+                  h('li', null, 'Next to it, click ', h('strong', null, 'Actions → Add Course Sections'), '.'),
+                  h('li', null, 'An ', h('strong', null, 'Add'), ' button appears right here.')),
+                plan ? h('p', { class: 'note small' }, `Using "${plan.name}" itself? Only the classes you swapped in are added.`) : ''));
             }
           }
           body.append(nav(true, false));

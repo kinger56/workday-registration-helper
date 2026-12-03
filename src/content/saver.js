@@ -1,16 +1,27 @@
-// Puts the classes from My schedule into a Workday saved schedule, using Workday's own
-// "Add Course Sections" pages, the same clicks a student would make:
-//   1. Find Course Sections for Saved Schedule: search a section, tick it, Add Sections.
-//   2. Add Course Sections to Saved Schedule: tick the lab or other parts, OK.
-//   3. Workday either saves it (then "Add Course Sections" leads back to step 1 for the
-//      next class) or shows errors (a time clash, already enrolled...), which are kept
-//      for the panel; that class is cancelled and the next one tried.
-// It only runs after the student clicks Start, only on those two pages, and never
-// clicks Register, Start Registration or anything outside them.
+// Puts the classes from the new schedule into a Workday saved schedule, using Workday's
+// own pages and the same clicks a student would make. Two ways in:
+//
+// Into an existing saved schedule (its Actions -> Add Course Sections):
+//   search  "Find Course Sections for Saved Schedule": search a section, tick it, Add Sections
+//   choose  "Add Course Sections to Saved Schedule": tick the lab or other parts, OK
+//   saved   Workday saved it: "Add Course Sections" leads back to search for the next class
+//
+// Into a new saved schedule (from the course search, e.g. SCU Find Course Sections):
+//   catalog  search the first section and open it
+//   section  "View Course Section": Add to Saved Schedule
+//   form     "Add Course Section to Saved Schedule": Saved Schedule -> Create ...
+//   create   "Create Student Registration Saved Schedule": type the name, OK
+//   form     the new schedule is selected: Choose Times
+//   then choose / saved / search as above for every class.
+//
+// Workday's answer to each class is kept for the panel. Errors (a time clash, already
+// enrolled) stop that class: it is cancelled and the next one tried. Alerts (for example
+// "not eligible") don't stop it; they are shown as notes.
+// It only runs after the student clicks the button in the panel, only on these pages,
+// and never clicks Register or Start Registration.
 // The job is kept in chrome.storage.local so it continues if Workday reloads the page.
 (function (root) {
   'use strict';
-  const SRH = root.SRH;
   let KEY = 'srh:job';
   let running = false;
   let onChange = () => {};
@@ -41,63 +52,128 @@
 
   // ---- reading Workday's pages ----
   const SEARCH_TITLE = /Find Course Sections for Saved Schedule/i;
-  const CHOOSE_TITLE = /Add Course Sections? to Saved Schedule/i;
+  const FORM_TITLE = /Add Course Sections? to Saved Schedule/i;
+  const CREATE_TITLE = /Create Student Registration Saved Schedule/i;
+  const SECTION_TITLE = /View Course Section/i;
+  const CREATE_OPTION = 'Create Student Registration Saved Schedule';
+
+  // Workday's pop-ups are position: fixed, so offsetParent can't tell if something shows.
+  const visible = (el) => !!el && el.getClientRects().length > 0;
 
   function buttonWithText(text) {
-    return [...document.querySelectorAll('button, [role=button]')].find((b) => (b.innerText || '').trim() === text && b.offsetParent !== null) || null;
+    return [...document.querySelectorAll('button, [role=button]')].find((b) => (b.innerText || '').trim() === text && visible(b)) || null;
   }
 
   function okButton() {
-    const b = document.querySelector('[data-automation-id=wd-CommandButton_uic_okButton]');
-    return b && b.offsetParent !== null ? b : null;
+    return [...document.querySelectorAll('[data-automation-id=wd-CommandButton_uic_okButton]')].filter(visible).pop() || null;
   }
 
-  function errorMessages() {
-    return [...document.querySelectorAll('[data-automation-id=errorWidgetMessageCanvas]')]
-      .map((e) => e.innerText.trim()).filter(Boolean);
+  // Workday's messages after OK: [{ kind: "error" | "alert", text }]
+  function messages() {
+    const out = [];
+    const seen = new Set();
+    for (const field of document.querySelectorAll('[data-automation-id=errorWidgetMessageFieldCanvas]')) {
+      const kind = /^\s*error/i.test(field.innerText) ? 'error' : 'alert';
+      const box = field.parentElement;
+      const msg = box && box.querySelector('[data-automation-id=errorWidgetMessageCanvas]');
+      const text = msg ? msg.innerText.trim() : '';
+      if (text && !seen.has(text)) {
+        seen.add(text);
+        out.push({ kind, text });
+      }
+    }
+    // Some versions show the message without a field label: treat it as an error.
+    for (const msg of document.querySelectorAll('[data-automation-id=errorWidgetMessageCanvas]')) {
+      const text = msg.innerText.trim();
+      if (text && !seen.has(text)) {
+        seen.add(text);
+        out.push({ kind: 'error', text });
+      }
+    }
+    return out;
+  }
+  const errors = () => messages().filter((m) => m.kind === 'error');
+
+  function pageText() {
+    return (document.body.innerText || '').split('\n').map((l) => l.trim()).filter(Boolean);
   }
 
   // The saved schedule this page adds to, e.g. "Test".
   function scheduleName() {
-    const lines = (document.body.innerText || '').split('\n').map((l) => l.trim()).filter(Boolean);
+    const lines = pageText();
     const i = lines.indexOf('Saved Schedule');
     if (i < 0) return null;
     return lines.slice(i + 1).find((l) => l !== 'Saved Schedule') || null;
   }
 
-  // Which step of the flow this page is.
+  function searchBox() {
+    return [...document.querySelectorAll('input[data-automation-id=textInputBox]')].find((i) => /search/i.test(i.placeholder || '') && visible(i)) || null;
+  }
+
+  // Which step of the flow this page is. Workday's dialogs stack, so the tab title is
+  // the top dialog's.
   function stage() {
     const t = document.title || '';
     if (SEARCH_TITLE.test(t)) return 'search';
-    if (CHOOSE_TITLE.test(t)) {
-      if (okButton()) return 'choose';
+    if (CREATE_TITLE.test(t)) return 'create';
+    if (FORM_TITLE.test(t)) {
       if (buttonWithText('Add Course Sections')) return 'saved';
+      if (buttonWithText('Choose Times')) return 'form';
+      if (okButton()) return 'choose';
+      return null;
     }
+    if (SECTION_TITLE.test(t) && buttonWithText('Add to Saved Schedule')) return 'section';
+    if (/Find Course Sections|Course Section Search|Search Course Sections/i.test(t) && searchBox()) return 'catalog';
     return null;
   }
 
   const startsWithSection = (text, label) => text.startsWith(`${label} - `) || text === label;
 
-  // ---- the steps ----
-  async function searchAndPick(item) {
-    const input = [...document.querySelectorAll('input[data-automation-id=textInputBox]')].find((i) => /search/i.test(i.placeholder || ''));
-    const button = document.querySelector('[data-automation-id=advancedSearchButton]');
-    if (!input || !button) throw new Error("Couldn't find Workday's search box on this page.");
-    const label = item.labels[0];
-    // Results from an earlier search stay on screen until the new ones arrive, and a
-    // box ticked on an old result is lost. Mark the old results and wait for new ones.
-    const cards = () => [...document.querySelectorAll('[data-automation-id=compositeContainer]')];
-    cards().forEach((c) => { c.dataset.srhOld = '1'; });
-    const oldUrl = location.href;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, label);
+  function typeInto(input, value) {
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  // Search Workday's faceted search for a section and wait for fresh results.
+  async function search(label, findResult) {
+    const input = searchBox();
+    const button = document.querySelector('[data-automation-id=advancedSearchButton]');
+    if (!input || !button) throw new Error("Couldn't find Workday's search box on this page.");
+    const marked = [...document.querySelectorAll('[data-automation-id=compositeContainer], table tbody tr')];
+    marked.forEach((el) => { el.dataset.srhOld = '1'; });
+    const oldUrl = location.href;
+    typeInto(input, label);
+    input.blur();
     button.click();
-    await waitFor(() => location.href !== oldUrl || cards().some((c) => !c.dataset.srhOld) || /0 item\(s\)/.test(document.body.innerText), 15000);
+    await waitFor(() => location.href !== oldUrl || /0 item\(s\)/.test(document.body.innerText) ||
+      [...document.querySelectorAll('[data-automation-id=compositeContainer], table tbody tr')].some((el) => !el.dataset.srhOld), 15000);
     await sleep(800);
-    const matches = (c) => [...c.querySelectorAll('[data-automation-id=promptOption]')].some((o) => startsWithSection(o.textContent.trim(), label));
     // Prefer a fresh result; if Workday kept the same one on screen, use that.
-    const card = (await waitFor(() => cards().find((c) => !c.dataset.srhOld && matches(c)), 6000)) || cards().find(matches);
+    return (await waitFor(() => findResult(true), 6000)) || findResult(false);
+  }
+
+  // The input next to a form label, e.g. "Saved Schedule Name".
+  function inputForLabel(text) {
+    const label = [...document.querySelectorAll('label, [data-automation-id=formLabel]')].find((l) => l.textContent.trim() === text && visible(l));
+    let p = label;
+    for (let i = 0; i < 6 && p; i++) {
+      p = p.parentElement;
+      const input = p && [...p.querySelectorAll('input')].find(visible);
+      if (input) return input;
+    }
+    return null;
+  }
+
+  // ---- the steps ----
+
+  // Existing saved schedule: search, tick, Add Sections.
+  async function searchAndPick(item) {
+    const label = item.labels[0];
+    const matches = (c) => [...c.querySelectorAll('[data-automation-id=promptOption]')].some((o) => startsWithSection(o.textContent.trim(), label));
+    const card = await search(label, (freshOnly) =>
+      [...document.querySelectorAll('[data-automation-id=compositeContainer]')].find((c) => (!freshOnly || !c.dataset.srhOld) && matches(c)));
     if (!card) return { ok: false, message: `${label} wasn't found in Workday's search for this term.` };
     const ticked = await waitFor(() => {
       const box = card.isConnected ? card.querySelector('input[type=checkbox]') : null;
@@ -111,6 +187,18 @@
     if (!add) throw new Error("Couldn't find Workday's Add Sections button.");
     add.click();
     return null; // continues on the next page
+  }
+
+  // New saved schedule: find the first section in the course search and open it.
+  async function openFromCatalog(item) {
+    const label = item.labels[0];
+    const link = await search(label, (freshOnly) => [...document.querySelectorAll('table tbody tr')]
+      .filter((tr) => !freshOnly || !tr.dataset.srhOld)
+      .map((tr) => [...tr.querySelectorAll('[data-automation-id=promptOption], a, [role=link]')].find((e) => startsWithSection(e.textContent.trim(), label)))
+      .find(Boolean));
+    if (!link) return { ok: false, message: `${label} wasn't found in this course search. Check it's showing the right term.` };
+    link.click();
+    return null;
   }
 
   async function chooseAndSave(item) {
@@ -129,22 +217,33 @@
       }
     }
     okButton().click();
+    // Saved shows the saved schedule with "Add Course Sections"; errors keep the form open.
     const outcome = await waitFor(() => {
-      const errors = errorMessages();
-      if (errors.length) return { errors };
       if (stage() === 'saved' || stage() === 'search') return { saved: true };
-      return null;
-    }, 20000);
+      const errs = errors();
+      return errs.length && okButton() ? { errors: errs } : null;
+    }, 25000);
+    const alerts = messages().filter((m) => m.kind === 'alert').map((m) => m.text);
     if (outcome && outcome.saved) {
-      return { ok: true, message: missing.length ? `Added, but ${missing.join(', ')} wasn't offered with it.` : 'Added' };
+      const notes = [];
+      if (missing.length) notes.push(`${missing.join(', ')} wasn't offered with it`);
+      if (alerts.length) notes.push(`Workday says: ${alerts.join(' ')}`);
+      return { ok: true, message: notes.length ? `Added. ${notes.join('. ')}.` : 'Added' };
     }
-    const message = outcome ? outcome.errors.join(' ') : "Workday didn't answer in time.";
+    const message = outcome ? outcome.errors.map((e) => e.text).join(' ') : "Workday didn't answer in time.";
     // Back out of this class so the next one can be tried.
-    const cancel = document.querySelector('[data-automation-id=wd-CommandButton_uic_cancelButton]');
+    const cancel = [...document.querySelectorAll('[data-automation-id=wd-CommandButton_uic_cancelButton]')].filter(visible).pop();
     if (cancel) cancel.click();
     const discard = await waitFor(() => buttonWithText('Discard') || (stage() === 'search' ? 'gone' : null), 5000);
     if (discard && discard !== 'gone') discard.click();
     return { ok: false, message };
+  }
+
+  async function record(job, item, result) {
+    job.results.push({ course: item.course, ...result });
+    job.index += 1;
+    job.step = null;
+    await save(job);
   }
 
   // Run the job from wherever Workday is now. Safe to call on every page change.
@@ -152,7 +251,7 @@
     if (running) return;
     running = true;
     try {
-      for (let guard = 0; guard < 200; guard++) {
+      for (let guard = 0; guard < 300; guard++) {
         const job = await load();
         if (!job || job.state !== 'running') return;
         const item = job.items[job.index];
@@ -162,40 +261,82 @@
           return;
         }
         const where = stage();
-        if (where === 'search' && job.step !== 'picked') {
-          const result = await searchAndPick(item);
+        const creating = job.create && !job.created;
+
+        if (where === 'catalog' && creating && job.step !== 'opened') {
+          const result = await openFromCatalog(item);
           if (result) {
-            job.results.push({ course: item.course, ...result });
-            job.index += 1;
-          } else job.step = 'picked';
-          await save(job);
-          if (!result) await waitFor(() => stage() === 'choose' || errorMessages().length, 20000);
-          if (!result && stage() !== 'choose' && errorMessages().length) {
-            job.results.push({ course: item.course, ok: false, message: errorMessages().join(' ') });
-            job.index += 1;
-            job.step = null;
+            // Can't create the schedule without its first class: stop and say why.
+            job.state = 'stopped';
+            job.error = result.message;
             await save(job);
+            return;
+          }
+          job.step = 'opened';
+          await save(job);
+          await waitFor(() => stage() === 'section', 15000);
+        } else if (where === 'section' && creating) {
+          buttonWithText('Add to Saved Schedule').click();
+          await waitFor(() => stage() === 'form', 15000);
+        } else if (where === 'form' && creating) {
+          const field = await waitFor(() => inputForLabel('Saved Schedule'), 10000);
+          if (!field) throw new Error("Couldn't find the Saved Schedule box on Workday's form.");
+          field.click();
+          field.focus();
+          const option = await waitFor(() => [...document.querySelectorAll('[data-automation-id=promptOption]')].find((o) => o.textContent.trim() === CREATE_OPTION && visible(o)), 10000);
+          if (!option) throw new Error(`Workday didn't offer "${CREATE_OPTION}".`);
+          option.click();
+          await waitFor(() => stage() === 'create', 15000);
+        } else if (where === 'create' && creating) {
+          const name = await waitFor(() => inputForLabel('Saved Schedule Name'), 10000);
+          if (!name) throw new Error("Couldn't find the name box for the new saved schedule.");
+          typeInto(name, job.create.name);
+          name.blur();
+          await sleep(600);
+          okButton().click();
+          const back = await waitFor(() => (stage() === 'form' ? 'form' : errors().length ? 'error' : null), 15000);
+          if (back !== 'form') throw new Error(errors().map((e) => e.text).join(' ') || "Workday didn't create the saved schedule.");
+          job.created = true;
+          job.schedule = job.create.name;
+          await save(job);
+        } else if (where === 'form' && !creating) {
+          buttonWithText('Choose Times').click();
+          await waitFor(() => stage() === 'choose', 15000);
+        } else if (where === 'search' && !creating && job.step !== 'picked') {
+          const result = await searchAndPick(item);
+          if (result) await record(job, item, result);
+          else {
+            job.step = 'picked';
+            await save(job);
+            await waitFor(() => stage() === 'choose' || errors().length, 20000);
+            if (stage() !== 'choose' && errors().length) await record(job, item, { ok: false, message: errors().map((e) => e.text).join(' ') });
           }
         } else if (where === 'choose') {
           const result = await chooseAndSave(item);
-          job.results.push({ course: item.course, ...result });
-          job.index += 1;
-          job.step = null;
-          await save(job);
-          if (result.ok && job.items[job.index]) {
-            const again = await waitFor(() => buttonWithText('Add Course Sections') || (stage() === 'search' ? 'here' : null), 15000);
-            if (again && again !== 'here') again.click();
+          await record(job, item, result);
+          if (!job.items[job.index]) continue; // finished
+          // Saved: Add Course Sections leads back to the search for the next class. Not
+          // saved (first class of a new schedule refused): the schedule exists, so carry on
+          // from the saved schedule if Workday shows it, else stop.
+          const again = await waitFor(() => buttonWithText('Add Course Sections') || (stage() === 'search' ? 'here' : null), 15000);
+          if (again && again !== 'here') again.click();
+          else if (!again) {
+            job.state = 'stopped';
+            job.error = `Open "${job.schedule}" in View My Saved Schedules and choose Actions → Add Course Sections, then click Continue in this panel.`;
+            await save(job);
+            return;
           }
-          await waitFor(() => stage() === 'search' || !job.items[job.index], 20000);
-        } else if (where === 'saved' && job.items[job.index]) {
-          job.step = null;
-          await save(job);
+          await waitFor(() => stage() === 'search', 20000);
+        } else if (where === 'saved') {
           buttonWithText('Add Course Sections').click();
           await waitFor(() => stage() === 'search', 20000);
         } else {
-          // Not on one of the two pages (the student navigated away): wait for them.
-          if (job.step === 'picked' && where === 'search') job.step = null;
-          await save(job);
+          // Not on a page of the flow (the student went elsewhere): wait for them.
+          if (job.step === 'picked' && where === 'search') {
+            job.step = null;
+            await save(job);
+            continue;
+          }
           return;
         }
       }
@@ -212,10 +353,26 @@
   }
 
   // items: [{ course: "PHYS 31", labels: ["PHYS 31-4", "PHYS 31-15"] }]
-  async function start({ period, items }) {
-    const job = { schedule: scheduleName(), period, items, index: 0, results: [], state: 'running', step: null, startedAt: Date.now() };
+  // createName: make a new saved schedule with this name (from the course search page).
+  async function start({ period, items, createName }) {
+    const job = {
+      schedule: createName || scheduleName(), period, items, index: 0, results: [], state: 'running', step: null, startedAt: Date.now(),
+      ...(createName ? { create: { name: createName }, created: false } : {}),
+    };
     await save(job);
     run();
+  }
+
+  // Carry on after a stop, from the class it stopped at.
+  async function resume() {
+    const job = await load();
+    if (job && job.state === 'stopped' && job.items[job.index]) {
+      job.state = 'running';
+      job.error = null;
+      job.step = null;
+      await save(job);
+      run();
+    }
   }
 
   async function stop() {
@@ -232,6 +389,6 @@
   }
 
   root.SRH = Object.assign(root.SRH || {}, {
-    saver: { useSchool, load, start, stop, dismiss, run, stage, scheduleName, setOnChange: (fn) => { onChange = fn; } },
+    saver: { useSchool, load, start, resume, stop, dismiss, run, stage, scheduleName, setOnChange: (fn) => { onChange = fn; } },
   });
 })(globalThis);
