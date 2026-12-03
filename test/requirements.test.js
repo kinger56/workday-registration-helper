@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const R = require('../src/lib/requirements.js');
-const CSE = require('../src/requirements/scu-cse-bs-2026-27.js');
+const CSE = require('../src/requirements/scu-engineering-2026-27.js').find((p) => p.id === 'scu-cse-bs-2026-27');
 
 const done = (...codes) => codes.map((course) => ({ course, status: 'done' }));
 const req = (ev, id) => ev.requirements.find((r) => r.id === id);
@@ -116,30 +116,44 @@ test('every major file is valid and listed in manifest.json', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
   const listed = manifest.content_scripts[0].js;
   const ids = new Set();
+  let total = 0;
   for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.js'))) {
     assert.ok(listed.includes(`src/requirements/${file}`), `${file} missing from manifest.json (run npm run manifest)`);
-    const p = require(path.join(dir, file));
-    assert.ok(p.id && p.school && p.name && p.catalogYear && p.source, `${file}: id, school, name, catalogYear and source are required`);
-    assert.equal(`${p.id}.js`, file, `${file}: file name must match id`);
-    assert.ok(!ids.has(p.id), `${file}: duplicate id`);
-    ids.add(p.id);
-    assert.ok(Array.isArray(p.workdayNames) && p.workdayNames.length, `${file}: workdayNames needed to detect the major`);
-    const reqIds = new Set();
-    for (const r of p.requirements) {
-      assert.ok(r.id && r.label && r.group, `${file}: every requirement needs id, label, group`);
-      assert.ok(!reqIds.has(r.id), `${file}: duplicate requirement id ${r.id}`);
-      reqIds.add(r.id);
-      const kinds = [!!r.all, !!r.choose, !!r.manual].filter(Boolean).length;
-      assert.equal(kinds, 1, `${file}: ${r.id} must be exactly one of all / choose / manual`);
-      if (r.choose) assert.ok(Array.isArray(r.from) && r.from.length, `${file}: ${r.id} choose needs from`);
-      const specs = (r.all || r.from || []).flat();
-      for (const s of specs) {
-        if (typeof s === 'string') assert.ok(R.courseParts(s), `${file}: ${r.id} bad course "${s}"`);
-        else assert.ok(s.subject && Number.isInteger(s.min) && Number.isInteger(s.max), `${file}: ${r.id} bad range`);
+    const exported = require(path.join(dir, file));
+    for (const p of Array.isArray(exported) ? exported : [exported]) {
+      total += 1;
+      const where = `${file} ${p.id}`;
+      assert.ok(p.id && p.school && p.name && p.catalogYear && p.source, `${where}: id, school, name, catalogYear and source are required`);
+      assert.ok(!ids.has(p.id), `${where}: duplicate id`);
+      ids.add(p.id);
+      assert.ok(Array.isArray(p.workdayNames) && p.workdayNames.length, `${where}: workdayNames needed to detect the major`);
+      const reqIds = new Set();
+      for (const r of p.requirements) {
+        assert.ok(r.id && r.label && r.group, `${where}: every requirement needs id, label, group`);
+        assert.ok(!reqIds.has(r.id), `${where}: duplicate requirement id ${r.id}`);
+        reqIds.add(r.id);
+        const kinds = [!!r.all, !!r.choose, !!r.manual].filter(Boolean).length;
+        assert.equal(kinds, 1, `${where}: ${r.id} must be exactly one of all / choose / manual`);
+        if (r.choose) {
+          const hasRange = (r.from || []).some((x) => !Array.isArray(x) && typeof x === 'object');
+          assert.ok(Array.isArray(r.from) && (hasRange || r.from.length >= r.choose), `${where}: ${r.id} choose needs enough options`);
+        }
+        for (const s of (r.all || r.from || []).flat()) {
+          if (typeof s === 'string') assert.ok(R.courseParts(s), `${where}: ${r.id} bad course "${s}"`);
+          else assert.ok(s.subject && Number.isInteger(s.min) && Number.isInteger(s.max), `${where}: ${r.id} bad range`);
+        }
       }
+      // Evaluating with no courses must work and leave nothing done.
+      assert.equal(R.evaluateProgram(p, []).counts.done, 0, where);
     }
-    // Evaluating with no courses must work and leave nothing done.
-    const ev = R.evaluateProgram(p, []);
-    assert.equal(ev.counts.done, 0);
   }
+  assert.ok(total >= 1);
+});
+
+test('major detection prefers the longest name and tolerates a different degree label', () => {
+  const p = (id, name) => ({ id, workdayNames: [name] });
+  const progs = [p('gen', 'Engineering Major (BS)'), p('mech', 'Mechanical Engineering Major (BS)'), p('fin', 'Finance Major (BS)')];
+  assert.equal(R.detectProgram(progs, 'Mechanical Engineering Major (BS)').id, 'mech');
+  assert.equal(R.detectProgram(progs, 'Engineering Major (BS)').id, 'gen');
+  assert.equal(R.detectProgram(progs, 'Finance Major (BSC)').id, 'fin');
 });

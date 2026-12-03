@@ -1,13 +1,13 @@
 # Major requirements
 
-One file per major and catalog year, named after its `id`, e.g. `scu-cse-bs-2026-27.js`.
+One file per school (or school division) and catalog year, e.g. `scu-engineering-2026-27.js`. A file exports one major or a list of majors.
 After adding a file, run `npm run manifest` so Chrome loads it, then `npm test`.
 
 ## Format
 
 ```js
 {
-  id: 'scu-cse-bs-2026-27',            // school-major-degree-catalog year; also the file name
+  id: 'scu-cse-bs-2026-27',            // school-major-degree-catalog year, unique
   school: 'scu',                       // Workday tenant (see src/schools.js)
   name: 'Computer Science and Engineering (BS)',
   catalogYear: '2026-27',
@@ -29,6 +29,7 @@ After adding a file, run `npm run manifest` so Chrome loads it, then `npm test`.
 - `choose: N` with `from`: N different courses from the list. `{ subject, min, max }` is a number range; labs (numbers ending in L) don't count unless `labs: true`.
 - `manual`: rules a program can't check (advisor approval, units in a theme, GPA, study abroad). The panel shows the note and says to check with an advisor.
 - `note`: anything a student should know (substitutions, advisor approval, limits).
+- `workdayNames`: how Workday names the major, e.g. `Mechanical Engineering Major (BS)`. Detection picks the longest matching name; majors with tracks share a name and the student picks the track.
 - A course is used for at most one requirement. Fixed lists claim courses first, then short choices, then ranges.
 
 ## When the Bulletin can't be written this way

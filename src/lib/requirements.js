@@ -195,9 +195,27 @@
     return (programs || []).filter((p) => p.school === schoolTenant);
   }
 
+  // The longest name wins, so "Mechanical Engineering Major (BS)" isn't read as
+  // "Engineering Major (BS)". If no full name matches, try without the degree,
+  // e.g. "Finance Major" for "Finance Major (BSC)". Programs sharing a name
+  // (tracks of one major) return the first; the student can pick another.
   function detectProgram(programs, pageText) {
     const text = String(pageText || '');
-    return (programs || []).find((p) => (p.workdayNames || []).some((n) => text.includes(n))) || null;
+    const best = (nameOf) => {
+      let hit = null;
+      let len = 0;
+      for (const p of programs || []) {
+        for (const n of p.workdayNames || []) {
+          const name = nameOf(n);
+          if (name && name.length > len && text.includes(name)) {
+            hit = p;
+            len = name.length;
+          }
+        }
+      }
+      return hit;
+    };
+    return best((n) => n) || best((n) => n.replace(/\s*\([^)]*\)\s*$/, '')) || null;
   }
 
   const api = {
