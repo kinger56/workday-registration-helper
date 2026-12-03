@@ -41,6 +41,20 @@
 
   // Checks the new schedule (the saved schedule plus any backups swapped in), so a
   // class stops being a problem once a backup that fits replaces it.
+  // Three whole schedules for the quarter being planned, from what the major needs.
+  function planOptions(state, evaluation, taken) {
+    const term = SRH.store.currentTerm(state);
+    if (!term || !evaluation || !state.prefs) return null;
+    const known = Object.values(state.sections);
+    const reg = state.registered[term];
+    const fixed = reg ? reg.sectionIds.map((id) => state.sections[id]).filter((s) => s && s.registration === 'Registered') : [];
+    // After the major's classes: Core-tagged classes seen for that quarter.
+    const extras = [...new Map(known.filter((s) => s.period === term && s.tags && s.tags.length)
+      .map((s) => [s.course, { course: s.course, label: s.tags[0].split('::').pop().trim() }])).values()];
+    const plan = SRH.buildSchedules({ evaluation, taken, known, term, data: courseData, prefs: state.prefs, year: state.prefs.year, fixed, extras });
+    return { term, ...plan, toFind: SRH.coursesToFind({ evaluation, taken, term, data: courseData, year: state.prefs.year }), seenTerm: known.some((s) => s.period === term) };
+  }
+
   function analyze(state, evaluation, eligible, builder) {
     if (!builder || !builder.sectionIds.length) return null;
     const known = Object.values(state.sections);
@@ -74,6 +88,34 @@
       }),
       onSetTerm: act((term) => SRH.store.setTerm(term)),
       onUseEmpty: act(() => SRH.store.useEmpty()),
+      onUseOption: act((ids) => SRH.store.builderSet(ids)),
+      // Look up the classes the major needs next in the course search.
+      onFindClasses: async () => {
+        const state = await SRH.store.load();
+        const term = SRH.store.currentTerm(state);
+        const codes = SRH.coursesToFind({ evaluation: evaluateMajor(state, takenCourses(state)), taken: takenCourses(state), term, data: courseData, year: state.prefs && state.prefs.year });
+        if (!codes.length) return;
+        if (!confirm(`Look up ${codes.length} classes for ${term} in ${school.catalogReports[0] || 'the course search'}? I'll search each one and read the results. Nothing is changed in Workday.`)) return;
+        await SRH.saver.scan({ period: term, codes, url: school.links.catalog ? location.origin + school.links.catalog : null, level: school.academicLevel });
+      },
+      // Make a Workday saved schedule for each option, one after another.
+      onSaveOptions: async (options, term) => {
+        const itemsOf = (sections) => {
+          const byCourse = new Map();
+          for (const s of sections.slice().sort((a, b) => (a.format === 'Lecture' ? 0 : 1) - (b.format === 'Lecture' ? 0 : 1))) {
+            if (!byCourse.has(s.course)) byCourse.set(s.course, []);
+            byCourse.get(s.course).push(`${s.course}-${s.section}`);
+          }
+          return [...byCourse].map(([course, labels]) => ({ course, labels }));
+        };
+        const short = term.replace(/ Quarter| Semester/, '');
+        const jobs = options.map((o, i) => ({ createName: `Option ${i + 1} - ${short}`, items: itemsOf(o.sections) }));
+        if (!confirm(`Create ${jobs.length} saved schedules in Workday (${jobs.map((j) => `"${j.createName}"`).join(', ')}) with these classes? I'll make the same clicks you would. Nothing gets registered.`)) return;
+        await SRH.saver.start({
+          period: term, items: jobs[0].items, createName: jobs[0].createName, next: jobs.slice(1),
+          url: school.links.catalog ? location.origin + school.links.catalog : null, level: school.academicLevel,
+        });
+      },
       onBuilderAdd: act((ids, replaces) => SRH.store.builderAdd(ids, replaces)),
       onBuilderRemove: act((course) => SRH.store.builderRemove(course)),
       onBuilderReset: act(() => SRH.store.builderReset()),
@@ -142,9 +184,10 @@
     const eligible = eligibility(state, taken);
     const builder = SRH.store.currentBuilder(state);
     const results = analyze(state, evaluation, eligible, builder);
+    const options = planOptions(state, evaluation, taken);
     const p = ensurePanel();
     p.setVisible(true);
-    p.render({ state, page, results, evaluation, eligible, builder, saving: { job, stage: SRH.saver.stage(), scheduleName: page.kind === 'addSearch' ? SRH.saver.scheduleName() : null } });
+    p.render({ state, page, results, evaluation, eligible, builder, options, saving: { job, stage: SRH.saver.stage(), scheduleName: page.kind === 'addSearch' ? SRH.saver.scheduleName() : null } });
     const problems = results ? results.filter((r) => r.state === 'missing' || r.state === 'at-risk').length : 0;
     if (problems > lastProblems) p.expand(); // open by itself when something new needs attention
     lastProblems = problems;

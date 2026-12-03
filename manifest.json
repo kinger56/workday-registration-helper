@@ -15,6 +15,7 @@
         "src/lib/schedule.js",
         "src/lib/requirements.js",
         "src/lib/eligibility.js",
+        "src/lib/planner.js",
         "src/schools.js",
         "src/requirements/scu-arts-sciences-2026-27.js",
         "src/requirements/scu-business-2026-27.js",

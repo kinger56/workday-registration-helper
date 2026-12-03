@@ -47,7 +47,7 @@ The extension uses this information only to show you, inside the extension's own
 - It does not send, upload, sell, rent or share any information with anyone.
 - It does not contact any server. The extension makes no network requests of its own.
 - It does not use cookies, analytics, advertising or tracking of any kind.
-- It never registers for or drops a class. The only change it can make in Workday is creating a saved schedule or adding sections to one of your saved schedules, and only after you click **Create** or **Add** in the panel. It does this with the same clicks you would make on that page, in your own browser; nothing is sent anywhere else.
+- It never registers for or drops a class. The only change it can make in Workday is creating a saved schedule or adding sections to one of your saved schedules, and only after you click **Create** or **Add** in the panel. It does this with the same clicks you would make on that page, in your own browser; nothing is sent anywhere else. When you click **Find my classes**, it searches your school's course search for the classes your major needs, the same way you would, and keeps the results in your browser.
 - It does not load or run code from outside the extension.
 
 ## Copying to your clipboard

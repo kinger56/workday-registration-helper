@@ -107,7 +107,7 @@
     .grow { flex: 1; }
     .tag { font-size: 10px; background: #ddf4ff; color: #0969da; border-radius: 4px; padding: 0 4px; white-space: nowrap; }
     .plan-row { display: flex; align-items: center; gap: 8px; border: 1px solid #d0d7de; border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
-    .plan-row.on { border-color: #9e1b32; background: #fff5f6; }
+    .plan-row.on, .card.on { border-color: #9e1b32; background: #fff5f6; }
     .problem { border: 1px solid #d0d7de; border-left: 4px solid #cf222e; border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; }
     .problem.at-risk { border-left-color: #d4a72c; }
     .problem h3 { margin: 0 0 2px; font-size: 13px; }
@@ -249,6 +249,18 @@
   function savingBlock() {
     const job = savingContext.job;
     if (!job) return null;
+    if (job.kind === 'scan') {
+      if (job.state === 'done') return null;
+      const wrap = h('div', { class: 'card' }, h('strong', null, job.state === 'running'
+        ? `Looking up classes for ${job.period}: ${job.index} of ${job.items.length}`
+        : `Stopped looking up classes (${job.index} of ${job.items.length})`));
+      if (job.state === 'running') wrap.append(h('p', { class: 'note small' }, `Searching ${catalogName} for ${job.items[job.index] || '…'}. Leave this tab open.`));
+      if (job.error) wrap.append(h('p', { class: 'note warn' }, job.error));
+      wrap.append(h('div', { class: 'row-buttons' }, job.state === 'running'
+        ? h('button', { onclick: () => actions.onStopSaving() }, 'Stop')
+        : h('button', { onclick: () => actions.onDismissSaving() }, 'Close')));
+      return wrap;
+    }
     const total = job.items.length;
     const doneCount = job.results.length;
     const title = job.state === 'running' && job.create && !job.created
@@ -275,6 +287,13 @@
       ? h('button', { onclick: () => actions.onStopSaving() }, 'Stop')
       : [job.state === 'stopped' && job.items[job.index] ? h('button', { class: 'primary', onclick: () => actions.onResumeSaving() }, 'Continue') : '',
         h('button', { onclick: () => actions.onDismissSaving() }, 'Close')]));
+    if (job.next && job.next.length) {
+      wrap.append(h('p', { class: 'note small' }, `Next: ${job.next.map((n) => `"${n.createName}"`).join(', ')}.`));
+    }
+    for (const d of job.done || []) {
+      const bad = d.results.filter((r) => !r.ok);
+      wrap.append(h('p', { class: 'note small' }, `"${d.schedule}": ${d.results.length - bad.length} added${bad.length ? `, ${bad.length} refused (${bad.map((r) => r.course).join(', ')})` : ''}.`));
+    }
     if (job.state === 'done') {
       wrap.append(h('p', { class: 'note small' }, 'Check it in ', h('a', { href: savedSchedulesLink() }, 'View My Saved Schedules'), '. Nothing was registered.'));
     }
@@ -302,6 +321,18 @@
       }
       if (r.options.some((o) => o.sections.length > 1 && !o.waitlist)) {
         out.push(h('p', { class: 'note small' }, 'If Workday refuses a lecture + lab pair, try the next one.'));
+      }
+    } else if (r.rearrangements && r.rearrangements.length) {
+      out.push(h('div', { class: 'meta' }, `No ${r.course} section fits around your classes as they are. Moving one class makes room:`));
+      for (const x of r.rearrangements) {
+        out.push(h('div', { class: 'card' },
+          h('div', { class: 'line' }, h('span', null, 'Switch ', h('code', null, labelOf(x.move.from)), ' → ', h('code', null, labelOf(x.move.to))), h('span', { class: 'grow' }),
+            h('button', { class: 'primary', onclick: async () => {
+              await actions.onBuilderAdd(x.move.to.map((sec) => sec.id));
+              await actions.onBuilderAdd(x.option.sections.map((sec) => sec.id));
+            } }, 'Use this')),
+          h('div', { class: 'meta' }, 'then add ', h('code', null, labelOf(x.option.sections)), ` · ${whenText(x.option.sections)}`),
+          h('div', { class: 'note small' }, 'In Workday: register for the new section of the first class, drop its old section only once the new one is yours, then register for the second.')));
       }
     } else if (!r.seenOtherSections) {
       out.push(h('p', { class: 'note' }, `To find backups, open ${catalogName} for this term, search "${r.course}", then come back.`));
@@ -677,8 +708,8 @@
 
   // ---- tabs and the four steps ----
   // "Fix" only appears after registering, for classes that didn't register.
-  const STEPS_BEFORE = [['you', 'You & quarter'], ['plan', 'Pick a plan'], ['week', 'Your week'], ['save', 'Save to Workday']];
-  const STEPS_AFTER = [['you', 'You & quarter'], ['plan', 'Pick a plan'], ['fix', 'Fix what didn\u2019t register'], ['week', 'Your week'], ['save', 'Save to Workday']];
+  const STEPS_BEFORE = [['you', 'You & quarter'], ['options', 'Your 3 options'], ['week', 'Your week'], ['save', 'Save to Workday']];
+  const STEPS_AFTER = [['you', 'You & quarter'], ['options', 'Your 3 options'], ['fix', 'Fix what didn\u2019t register'], ['week', 'Your week'], ['save', 'Save to Workday']];
   let tab = 'schedule';
   let step = null; // a step id, or null = choose automatically
   let target = null; // the existing saved schedule picked to add to
@@ -688,9 +719,9 @@
   // Workday pages that are part of saving (the course search alone isn't: you may be browsing).
   const SAVING_STAGES = ['search', 'choose', 'saved', 'form', 'create', 'section'];
 
-  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
+  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onUseOption, onFindClasses, onSaveOptions, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
     if (school && school.catalogReports.length) catalogName = school.catalogReports[0];
-    actions = { onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty };
+    actions = { onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onUseOption, onFindClasses, onSaveOptions };
     const host = document.createElement('srh-panel');
     const shadow = host.attachShadow({ mode: 'open' });
     shadow.append(h('style', null, CSS));
@@ -732,7 +763,7 @@
 
     function render(args) {
       last = args;
-      const { state, page, results, evaluation, eligible, builder, saving } = args;
+      const { state, page, results, evaluation, eligible, builder, options, saving } = args;
       currentEvaluation = evaluation || null;
       savingContext = saving || { job: null, stage: null, scheduleName: null };
       builderNow = builder || null;
@@ -762,9 +793,9 @@
       if (key !== stepFor) { step = null; stepFor = key; }
       const job = savingContext.job;
       const term = builder ? builder.period : state.term || null;
-      const auto = SAVING_STAGES.includes(savingContext.stage) || (job && job.state === 'running') ? 'save'
+      const auto = SAVING_STAGES.includes(savingContext.stage) || (job && job.state === 'running' && job.kind !== 'scan') ? 'save'
         : !state.prefs || !term ? 'you'
-          : !builder || (!builder.sectionIds.length && !builder.edited && !emptyChosen.has(builder.key)) ? 'plan'
+          : (job && job.kind === 'scan' && job.state === 'running') || !builder || (!builder.sectionIds.length && !builder.edited && !emptyChosen.has(builder.key)) ? 'options'
             : after && problems.length ? 'fix' : 'week';
       const current = step && ids.includes(step) ? step : auto;
       const at = ids.indexOf(current);
@@ -820,27 +851,83 @@
             title: 'First, a few questions',
             lead: 'Which quarter you\u2019re planning, and what you want. Everything after this is picked to fit.',
             term,
-            onSaved: () => { step = 'plan'; },
+            onSaved: () => { step = 'options'; },
           }));
-        } else if (current === 'plan') {
-          body.append(h('h2', null, `Start from which schedule?`),
-            h('p', { class: 'lead' }, "Pick a saved schedule to start from, or start empty and add classes. Nothing changes in Workday until the last step."));
-          const plans = Object.entries(state.plans).filter(([, p]) => !term || p.period === term).sort((a, b) => b[1].seenAt - a[1].seenAt);
-          if (!plans.length) {
-            body.append(h('p', { class: 'note' }, `No saved schedules for ${term || 'this quarter'} yet. To use one, open `,
-              h('a', { href: savedSchedulesLink() }, 'View My Saved Schedules'), ' and click its name.'));
+        } else if (current === 'options') {
+          body.append(h('h2', null, `Your 3 options for ${term ? term.replace(/ Quarter$/, '') : 'this quarter'}`),
+            h('p', { class: 'lead' }, 'Built from what your major still needs, what you’ve taken, and your answers: open seats only, nothing overlapping, labs with their lectures.'));
+          const scanning = job && job.kind === 'scan' && job.state === 'running';
+          const progress = savingBlock();
+          if (progress && job.kind === 'scan') body.append(progress);
+          const takenAny = Object.keys(state.registered).length > 0 || state.credits.length > 0;
+          if (!evaluation) {
+            body.append(h('p', { class: 'note warn' }, 'Choose your major first, in the ',
+              h('a', { href: '#', onclick: (e) => { e.preventDefault(); go(() => { tab = 'major'; }); } }, 'Major tab'), '.'));
+          } else if (!takenAny) {
+            body.append(h('p', { class: 'note warn' }, 'Open ', h('a', { href: savedSchedulesLink().replace('View%20My%20Saved%20Schedules', 'View%20My%20Courses') }, 'View My Courses'),
+              ' once so I know what you’ve already taken. Mark AP or transfer credit in the Major tab.'));
           }
+          const opt = options;
+          if (evaluation && opt && !scanning) {
+            const find = h('button', { class: opt.schedules.length ? '' : 'primary big', onclick: () => actions.onFindClasses() },
+              opt.schedules.length ? `Look up classes again (${opt.toFind.length})` : `Find my classes for ${term.replace(/ Quarter$/, '')}`);
+            if (!opt.schedules.length) {
+              body.append(h('p', { class: 'note' }, opt.toFind.length
+                ? `I need to see which sections of your ${opt.toFind.length} next classes are offered in ${term}. This opens ${catalogName} and searches each one (it only reads).`
+                : 'Your major has nothing left I can schedule automatically. Use a saved schedule below.'));
+              if (opt.toFind.length) body.append(find);
+            }
+            opt.schedules.forEach((sch, i) => {
+              const courses = [...new Set(sch.sections.map((x) => x.course))];
+              const colorOf = (course) => COLORS[courses.indexOf(course) % COLORS.length];
+              const using = builder && builder.sectionIds.length === sch.sections.length && sch.sections.every((x) => builder.sectionIds.includes(x.id));
+              const card = h('div', { class: `card${using ? ' on' : ''}` },
+                h('div', { class: 'line' }, h('strong', null, `Option ${i + 1}`), h('span', { class: 'meta' }, `${sch.units} units · ${courses.length} classes`), h('span', { class: 'grow' }),
+                  using ? h('span', { class: 'tag' }, '✓ Using') : h('button', { class: 'primary', onclick: () => { step = 'week'; actions.onUseOption(sch.sections.map((x) => x.id)); } }, 'Use this')));
+              card.append(weekView(sch.sections, new Set(), colorOf));
+              for (const r of sch.reasons) {
+                const secs = sch.sections.filter((x) => r.courses.includes(x.course.replace(/\s+/g, ' ')));
+                card.append(h('div', { class: 'meta' }, h('code', null, labelOf(secs.length ? secs : sch.sections.filter((x) => r.courses.some((c) => x.course === c)))), ` · ${r.label}`,
+                  r.check && r.check.state === 'check' ? h('span', { class: 'issue' }, ' (check prerequisite)') : ''));
+              }
+              body.append(card);
+            });
+            if (opt.schedules.length) {
+              const goal = state.prefs && state.prefs.units;
+              if (goal && opt.schedules[0].units < goal) {
+                body.append(h('p', { class: 'note small' }, `These come to ${opt.schedules[0].units} units, under your ${goal}: not enough of the classes you need fit. Look up more classes (for example a Core class) in ${catalogName}, or add some in the next step.`));
+              }
+              body.append(h('button', { class: 'primary big', onclick: () => actions.onSaveOptions(opt.schedules, term) },
+                `Save all ${opt.schedules.length} to Workday as saved schedules`),
+              h('p', { class: 'note small' }, 'Creates "Option 1", "Option 2"… in Workday. When registration opens, go to one and click Register. If a class fails, come back here and I’ll find one that fits.'));
+              body.append(h('div', { class: 'line' }, find));
+            }
+            const notFound = [...new Map(opt.notOffered.map((n) => [n.course, n])).values()];
+            if (notFound.length) {
+              const list = h('details', { class: 'hidden-list' }, h('summary', null, `${notFound.length} class${notFound.length === 1 ? '' : 'es'} you could take weren’t found for ${term.replace(/ Quarter$/, '')}`));
+              for (const n of notFound) list.append(h('div', null, h('code', null, n.course), n.missing !== n.course ? ` (its ${n.missing} wasn’t found)` : ''));
+              list.append(h('div', { class: 'meta' }, 'Not offered this quarter, or not looked up yet.'));
+              body.append(list);
+            }
+            const later = new Set(opt.blocked.map((b) => b.course)).size;
+            if (later) body.append(h('p', { class: 'note small' }, `${later} more class${later === 1 ? '' : 'es'} in your major need prerequisites first, so they come in later quarters.`));
+          }
+
+          // Or start from a saved schedule, or empty.
+          const plans = Object.entries(state.plans).filter(([, p]) => !term || p.period === term).sort((a, b) => b[1].seenAt - a[1].seenAt);
+          const other = h('details', { class: 'hidden-list' }, h('summary', null, 'Or start from one of your saved schedules, or empty'));
           for (const [k, p] of plans) {
             const on = builder && builder.key === k;
-            body.append(h('div', { class: `plan-row${on ? ' on' : ''}` },
+            other.append(h('div', { class: `plan-row${on ? ' on' : ''}` },
               h('div', { class: 'grow' }, h('strong', null, p.name), h('div', { class: 'meta' }, `${p.period} · ${new Set(p.sectionIds.map((id) => (state.sections[id] || {}).course)).size} classes`)),
-              on ? h('span', { class: 'tag' }, '✓ Using') : h('button', { onclick: () => go(() => { step = null; onSelectPlan(k); }) }, 'Use this')));
+              on ? h('span', { class: 'tag' }, '✓ Using') : h('button', { onclick: () => go(() => { step = 'week'; onSelectPlan(k); }) }, 'Use this')));
           }
-          const emptyOn = builder && builder.key.startsWith('scratch|');
-          body.append(h('div', { class: `plan-row${emptyOn ? ' on' : ''}` },
-            h('div', { class: 'grow' }, h('strong', null, 'Start empty'), h('div', { class: 'meta' }, `Build ${term || 'the quarter'} from scratch with suggested classes`)),
-            emptyOn ? h('span', { class: 'tag' }, '✓ Using') : h('button', { onclick: () => { emptyChosen.add(`scratch|${term}`); actions.onUseEmpty(); } }, 'Start empty')));
-          body.append(nav(true, !!builder));
+          const emptyOn = builder && builder.key.startsWith('scratch|') && !builder.sectionIds.length;
+          other.append(h('div', { class: `plan-row${emptyOn ? ' on' : ''}` },
+            h('div', { class: 'grow' }, h('strong', null, 'Start empty'), h('div', { class: 'meta' }, 'Add classes yourself')),
+            h('button', { onclick: () => { emptyChosen.add(`scratch|${term}`); step = 'week'; actions.onUseEmpty(); } }, 'Start empty')));
+          body.append(other);
+          body.append(nav(true, !!builder && builder.sectionIds.length > 0));
         } else if (current === 'fix') {
           body.append(h('h2', null, problems.length ? `${problems.length} class${problems.length === 1 ? '' : 'es'} didn’t register` : 'Everything registered'),
             h('p', { class: 'lead' }, 'Compared with View My Courses. Swap in a backup for anything that didn’t register.'));

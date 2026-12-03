@@ -209,3 +209,16 @@ test('ranks sections with no meeting time below ones that have a time', () => {
   assert.deepEqual(r.options.map((o) => o.sections[0].section), ['2', '80']);
   assert.equal(r.options[1].noTime, true);
 });
+
+test('when nothing fits, moving one registered class can make room', () => {
+  // Registered: MATH 13-1 MWF 1:00. PHYS 31's only open lecture is also MWF 1:00.
+  const math1 = section('MATH 13-1', { when: 'M W F | 1:00 PM - 2:05 PM', registration: 'Registered' });
+  const math2 = section('MATH 13-2', { when: 'M W F | 9:15 AM - 10:20 AM' });
+  const phys = section('PHYS 31-1', { when: 'M W F | 1:00 PM - 2:05 PM' });
+  const known = [math1, math2, phys];
+  assert.equal(S.findCourseOptions({ course: 'PHYS 31', period: PERIOD, formats: ['Lecture'], known, fixed: [math1] }).length, 0);
+  const [r] = S.findRearrangements({ course: 'PHYS 31', period: PERIOD, formats: ['Lecture'], known, fixed: [math1] });
+  assert.equal(r.move.course, 'MATH 13');
+  assert.deepEqual(r.move.to.map((s) => s.section), ['2']);
+  assert.deepEqual(r.option.sections.map((s) => s.section), ['1']);
+});

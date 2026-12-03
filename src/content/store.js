@@ -143,6 +143,12 @@
     const plan = s.activePlan && s.plans[s.activePlan];
     if (plan && plan.period !== term) s.activePlan = null;
   });
+  // Use a generated option as the new schedule for the current quarter.
+  const builderSet = (sectionIds) => update((s) => {
+    const term = currentTerm(s);
+    s.activePlan = null;
+    s.builders[`scratch|${term}`] = { period: term, sectionIds: sectionIds.slice() };
+  });
   // Start an empty schedule for the current quarter instead of a saved schedule.
   const useEmpty = () => update((s) => {
     s.term = currentTerm(s);
@@ -154,5 +160,5 @@
     return empty();
   }
 
-  root.SRH = Object.assign(root.SRH || {}, { store: { useSchool, load, record, setActivePlan, setProgram, setDetectedProgram, addCredit, removeCredit, setPrefs, builderAdd, builderRemove, builderReset, currentBuilder, currentTerm, setTerm, useEmpty, clear } });
+  root.SRH = Object.assign(root.SRH || {}, { store: { useSchool, load, record, setActivePlan, setProgram, setDetectedProgram, addCredit, removeCredit, setPrefs, builderAdd, builderRemove, builderReset, currentBuilder, currentTerm, setTerm, useEmpty, builderSet, clear } });
 })(globalThis);

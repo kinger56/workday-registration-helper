@@ -18,6 +18,11 @@
 //   catalogForm  the course search's opening form: fills in the term and level, OK
 //   planList     View My Saved Schedules: the chosen schedule's Actions -> Add Course Sections
 //
+// Two more kinds of job:
+//   scan   look up classes in the course search (search each one; main.js records the
+//          sections as the results appear). Reads only.
+//   next   a queue of saved schedules to create one after another ("Save all 3").
+//
 // Workday's answer to each class is kept for the panel. Errors (a time clash, already
 // enrolled) stop that class: it is cancelled and the next one tried. Alerts (for example
 // "not eligible") don't stop it; they are shown as notes.
@@ -317,13 +322,43 @@
       for (let guard = 0; guard < 300; guard++) {
         const job = await load();
         if (!job || job.state !== 'running') return;
+        const where = stage();
+
+        if (job.kind === 'scan') {
+          if (where === 'catalogForm') { await fillCatalogForm(job); continue; }
+          if (where !== 'catalog') return; // wait for the course search
+          const code = job.items[job.index];
+          if (!code) {
+            job.state = 'done';
+            await save(job);
+            return;
+          }
+          await search(code, () => true);
+          await sleep(2500); // let main.js read the results
+          job.index += 1;
+          job.results.push({ course: code, ok: true });
+          await save(job);
+          continue;
+        }
+
         const item = job.items[job.index];
         if (!item) {
+          // Next saved schedule in the queue, if any.
+          if (job.next && job.next.length) {
+            const [nextOne, ...rest] = job.next;
+            const fresh = {
+              ...job, ...nextOne, next: rest, index: 0, results: [], step: null, created: false, schedule: nextOne.createName,
+              create: { name: nextOne.createName }, done: (job.done || []).concat({ schedule: job.schedule, results: job.results }),
+            };
+            delete fresh.createName;
+            await save(fresh);
+            if (job.url) location.href = job.url;
+            return;
+          }
           job.state = 'done';
           await save(job);
           return;
         }
-        const where = stage();
         const creating = job.create && !job.created;
 
         if (where === 'catalogForm' && creating) {
@@ -426,15 +461,24 @@
   // target: the name of an existing saved schedule to add to.
   // url: a Workday page to open first when the student isn't on the right one.
   // level: the Academic Level for the course search form.
-  async function start({ period, items, createName, target, url, level }) {
+  // next: more saved schedules to create afterwards, [{ createName, items }].
+  async function start({ period, items, createName, target, url, level, next }) {
     const job = {
       schedule: createName || target || scheduleName(), period, items, index: 0, results: [], state: 'running', step: null, startedAt: Date.now(),
-      target: target || null, level: level || null,
+      target: target || null, level: level || null, url: url || null, next: next || [],
       ...(createName ? { create: { name: createName }, created: false } : {}),
     };
     await save(job);
     const ready = createName ? ['catalog', 'catalogForm'] : ['planList', 'search'];
     if (url && !ready.includes(stage())) location.href = url;
+    else run();
+  }
+
+  // Look up classes in the course search: codes like ["CSEN 11", "CSEN 11L"].
+  async function scan({ period, codes, url, level }) {
+    const job = { kind: 'scan', period, items: codes, index: 0, results: [], state: 'running', level: level || null, startedAt: Date.now() };
+    await save(job);
+    if (url && !['catalog', 'catalogForm'].includes(stage())) location.href = url;
     else run();
   }
 
@@ -464,6 +508,6 @@
   }
 
   root.SRH = Object.assign(root.SRH || {}, {
-    saver: { useSchool, load, start, resume, stop, dismiss, run, stage, scheduleName, setOnChange: (fn) => { onChange = fn; } },
+    saver: { useSchool, load, start, scan, resume, stop, dismiss, run, stage, scheduleName, setOnChange: (fn) => { onChange = fn; } },
   });
 })(globalThis);

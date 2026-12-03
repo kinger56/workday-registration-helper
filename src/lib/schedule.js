@@ -418,6 +418,29 @@
     return results.slice(0, limit);
   }
 
+  // When no section of `course` fits around `fixed`, try moving one other class to a
+  // different open section to make room: [{ move: { course, from, to }, option }].
+  function findRearrangements({ course, period, formats, known, fixed, prefs = null, now = Date.now(), limit = 3 }) {
+    const out = [];
+    const others = [...new Set(fixed.map((s) => s.course))];
+    for (const other of others) {
+      const from = fixed.filter((s) => s.course === other);
+      const rest = fixed.filter((s) => s.course !== other);
+      const otherFormats = [...new Set(from.map((s) => s.format))];
+      const moves = findCourseOptions({ course: other, period, formats: otherFormats, known, fixed: rest, limit: 6, now, prefs })
+        .filter((o) => !o.waitlist && !o.sections.every((s) => from.some((f) => f.id === s.id)));
+      for (const move of moves) {
+        const [option] = findCourseOptions({ course, period, formats, known, fixed: rest.concat(move.sections), limit: 1, now, prefs });
+        if (option && !option.waitlist) {
+          out.push({ move: { course: other, from, to: move.sections }, option });
+          break; // one way per class to move is enough
+        }
+      }
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
   // Has the student registered from this plan yet? Being registered for one class
   // early (for example a lab added before the window opens) does not count: at
   // least half of the plan's courses must be registered.
@@ -493,7 +516,11 @@
       const fullFormats = seenOtherSections
         ? formats.filter((f) => !known.some((s) => s.course === course && s.period === period && s.format === f && isUsable(s)))
         : [];
-      results.push({ ...base, state, options, tagOptions, reqOptions, hidden, seenOtherSections, fullFormats });
+      // After registering, if nothing fits as things are, see if moving one class makes room.
+      const rearrangements = state === 'missing' && !options.some((o) => !o.waitlist)
+        ? findRearrangements({ course, period, formats, known, fixed, prefs, now })
+        : [];
+      results.push({ ...base, state, options, tagOptions, reqOptions, rearrangements, hidden, seenOtherSections, fullFormats });
     }
 
     const order = { missing: 0, 'at-risk': 1, ok: 2, registered: 3 };
@@ -534,6 +561,7 @@
     sectionsConflict,
     findCourseOptions,
     findTagAlternatives,
+    findRearrangements,
     prefIssues,
     analyzePlan,
     registrationDone,

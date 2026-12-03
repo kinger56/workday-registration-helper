@@ -176,6 +176,20 @@ function prerequisiteText(description) {
   return /^none\b/i.test(first) ? '' : first;
 }
 
+// "Corequisite: CSEN 12L." -> ["CSEN 12L"]: classes that must be taken in the same term.
+// ("Recommended corequisite" is advice, so it's skipped.)
+function corequisites(description, homeSubject) {
+  const m = /(?<!Recommended\s)Co-?requisites?\s*:\s*([^.(;]*)/i.exec(description);
+  if (!m) return [];
+  const out = [];
+  let subject = homeSubject;
+  for (const x of m[1].matchAll(new RegExp(`${SUBJECTS.source}\\s*(\\d{1,3}[A-Z]{0,2})\\b|\\b(\\d{1,3}[A-Z]{0,2})\\b`, 'g'))) {
+    if (x[1]) subject = x[1];
+    out.push(`${x[1] || subject} ${x[2] || x[3]}`);
+  }
+  return out;
+}
+
 function unitsOf(description) {
   const m = /\((\d+(?:\.\d+)?)\s*units?\)/i.exec(description);
   return m ? Number(m[1]) : null;
@@ -198,6 +212,8 @@ async function main() {
         if (courses[code]) continue; // the same course printed on two pages (Economics)
         const entry = {};
         if (units != null) entry.u = units;
+        const co = corequisites(c.description, c.subject).filter((x) => x !== code);
+        if (co.length) entry.co = co;
         if (parsed) {
           entry.p = parsed.text;
           if (parsed.hard) {
@@ -217,6 +233,7 @@ async function main() {
 // u: units. p: the prerequisite as printed. all: groups of courses, one from each group needed
 // (only when the prerequisite is plain enough to check). standing: 2 sophomore, 3 junior, 4 senior.
 // perm: instructor or department permission is another way in.
+// co: corequisites, taken in the same term (e.g. the lab for a lecture).
 (function (root) {
   'use strict';
   const courses = ${JSON.stringify(sorted)};
@@ -234,4 +251,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
-module.exports = { parsePrereq, courseNumbers, prerequisiteText };
+module.exports = { parsePrereq, courseNumbers, prerequisiteText, corequisites };

@@ -21,6 +21,7 @@ manifest.content_scripts[0].js = [
   'src/lib/schedule.js',
   'src/lib/requirements.js',
   'src/lib/eligibility.js',
+  'src/lib/planner.js',
   'src/schools.js',
   ...majors,
   ...data,

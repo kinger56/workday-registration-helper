@@ -14,6 +14,7 @@ Registering from a saved schedule usually works, until one class is full. Then y
 - **After registration:** open **View My Courses** and it finds the classes from your plan that didn't register, then lists backups that fit around what you actually got.
 - **Lecture + lab pairs:** for courses like PHYS 31 it picks one lecture and one lab that don't clash with each other or with your other classes.
 - **Same requirement:** if a course carries a Course Tag (such as `Core Explorations :: Natural Science`), it also suggests other courses with that tag that fit.
+- **Three ready-made schedules:** after the survey (quarter, year, units, times, days off), **Find my classes** searches the course search for the classes your major needs next (what you've taken comes from View My Courses and credit you mark; prerequisites and labs are checked). It then builds 3 schedules with open seats, no overlaps and labs paired, filled toward your units goal, and **Save all 3** makes them Workday saved schedules. Register from one; if a class fails, the panel finds a section that fits around what you got, or a class to move to make room.
 - **Your preferences:** four quick questions (your year, units per term, earliest class and latest end, days off). Backups outside your times or days are left out unless nothing else fits, and the panel adds up the units in your plan against your range.
 - **Prerequisites (SCU):** backups you can't take yet, because of a missing prerequisite or class standing, or classes you've already taken, are hidden and listed with the reason. Prerequisites that need a person to read them (majors only, placement, "MATH 30 and 31, or MATH 11, 12, and 13") are shown, not hidden.
 - **My schedule:** one place for your whole schedule: a week view, total units against your goal, clashes and closed sections flagged. "Add to my schedule" on any suggestion swaps that course in. When it's right, save it to Workday: from the course search, **Create** makes a new saved schedule with every class in it (lecture and lab included), or from an existing saved schedule's **Add Course Sections**, **Add** puts the classes into that one.
@@ -25,7 +26,7 @@ Registering from a saved schedule usually works, until one class is full. Then y
 
 - It never registers you or drops a class, and never clicks Register or Start Registration.
 - The only thing it changes in Workday is a **saved schedule**: it creates one or adds classes to one, and only when you click **Create** or **Add** in the panel. It then makes the same clicks you would (search, tick, Add Sections, OK), one class at a time, and shows you anything Workday refuses.
-- It never queries Workday by itself. It only reads pages you open.
+- It only searches Workday when you click **Find my classes** (it opens the course search and searches each class, reading the results). Otherwise it reads only the pages you open.
 - It never sends data anywhere. Everything stays in your browser (`chrome.storage.local`), and the **Clear data** button removes it. See the [privacy policy](PRIVACY.md).
 
 ## Install
