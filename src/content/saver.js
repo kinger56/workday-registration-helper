@@ -34,6 +34,7 @@
   let KEY = 'srh:job';
   let running = false;
   let onChange = () => {};
+  let onScanPage = async () => []; // main.js: read and keep the sections on this page
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function waitFor(fn, ms = 20000) {
@@ -122,7 +123,7 @@
   // Which step of the flow this page is. Workday's dialogs stack, so the tab title is
   // the top dialog's.
   function stage() {
-    const t = document.title || '';
+    const t = SRH.pageTitle ? SRH.pageTitle() : document.title || '';
     if (SEARCH_TITLE.test(t)) return 'search';
     if (/View My Saved Schedules/i.test(t)) return 'planList';
     if (CREATE_TITLE.test(t)) return 'create';
@@ -346,17 +347,30 @@
 
         if (job.kind === 'scan') {
           if (where === 'catalogForm') { await fillCatalogForm(job); continue; }
-          if (where !== 'catalog') return; // wait for the course search
+          if (where !== 'catalog') {
+            // On another Workday page (the saved schedules list, say): go back to the course
+            // search. On a page still loading, wait for it.
+            if (where && job.url) location.href = job.url;
+            return;
+          }
           const code = job.items[job.index];
           if (!code) {
             job.state = 'done';
             await save(job);
             return;
           }
-          await search(code, () => true);
-          await sleep(2500); // let main.js read the results
+          // Wait for this class's own results (or Workday's "No items"), then keep them.
+          const shown = await search(code, (fresh) => {
+            const rows = [...document.querySelectorAll('table tbody tr')].filter((r) => visible(r) && !(fresh && r.dataset.srhOld));
+            return rows.some((r) => {
+              const first = ((r.children[0] && r.children[0].innerText) || '').trim();
+              return first.startsWith(`${code}-`) || /^No items/i.test(first);
+            }) || null;
+          });
+          await sleep(500);
+          const found = shown ? (await onScanPage()).filter((x) => x.course === code).length : 0;
           job.index += 1;
-          job.results.push({ course: code, ok: true });
+          job.results.push({ course: code, ok: !!shown, found });
           await save(job);
           continue;
         }
@@ -496,7 +510,7 @@
 
   // Look up classes in the course search: codes like ["CSEN 11", "CSEN 11L"].
   async function scan({ period, codes, url, level }) {
-    const job = { kind: 'scan', period, items: codes, index: 0, results: [], state: 'running', level: level || null, startedAt: Date.now() };
+    const job = { kind: 'scan', period, items: codes, index: 0, results: [], state: 'running', level: level || null, url: url || null, startedAt: Date.now() };
     await save(job);
     if (url && !['catalog', 'catalogForm'].includes(stage())) location.href = url;
     else run();
@@ -528,6 +542,6 @@
   }
 
   root.SRH = Object.assign(root.SRH || {}, {
-    saver: { useSchool, load, start, scan, resume, stop, dismiss, run, stage, scheduleName, setOnChange: (fn) => { onChange = fn; } },
+    saver: { useSchool, load, start, scan, resume, stop, dismiss, run, stage, scheduleName, setOnChange: (fn) => { onChange = fn; }, setOnScanPage: (fn) => { onScanPage = fn; } },
   });
 })(globalThis);

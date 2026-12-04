@@ -63,10 +63,21 @@
     return ['section', 'course section', 'course section listing', 'section listing'].includes(name.toLowerCase());
   }
 
+  // The page's name. Workday usually puts it in the tab title, but on a fresh load of a
+  // task (e.g. SCU Find Course Sections) the title stays "Workday scu", so fall back to
+  // the heading of the top dialog or page.
+  function pageTitle() {
+    const t = (document.title || '').trim();
+    if (t && !/^Workday\b/i.test(t)) return t;
+    const heads = [...document.querySelectorAll('[data-automation-id=pageHeaderTitleText]')]
+      .filter((e) => e.getClientRects().length).map((e) => e.innerText.trim()).filter(Boolean);
+    return heads.length ? heads[heads.length - 1] : t;
+  }
+
   // Returns what this page holds:
   //   { kind, planName, sections, unsupported, unreadable }
   function readPage(school) {
-    const kind = SRH.pageKindFromTitle(document.title, school);
+    const kind = SRH.pageKindFromTitle(pageTitle(), school);
     const sections = [];
     if (kind === 'other' || kind === 'planList' || kind === 'addSearch' || kind === 'addChoose') return { kind, sections };
 
@@ -95,7 +106,8 @@
       }
     }
 
-    const tableRows = document.querySelectorAll('table tbody tr').length;
+    // Rows that hold data (not Workday's "No items available." placeholder).
+    const tableRows = [...document.querySelectorAll('table tbody tr')].filter((tr) => tr.children.length > 1).length;
     // A course search with no table at all usually shows cards, which leave out
     // seats and lecture/lab type.
     const unsupported = kind === 'catalog' && sections.length === 0 && tableRows === 0 &&
@@ -106,5 +118,5 @@
     return { kind, planName: kind === 'plan' ? savedScheduleName() : null, sections, unsupported, unreadable };
   }
 
-  root.SRH = Object.assign(root.SRH || {}, { readPage, leafHeaders });
+  root.SRH = Object.assign(root.SRH || {}, { readPage, leafHeaders, pageTitle });
 })(globalThis);

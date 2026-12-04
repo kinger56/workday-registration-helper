@@ -12,6 +12,12 @@
   SRH.store.useSchool(school.tenant);
   SRH.saver.useSchool(school.tenant);
   SRH.saver.setOnChange(() => schedule());
+  // Looking up classes: keep each search's results as soon as they're on screen.
+  SRH.saver.setOnScanPage(async () => {
+    const page = SRH.readPage(school);
+    if (page.sections.length) await SRH.store.record(page);
+    return page.sections;
+  });
 
   let panel = null; // created the first time a registration page is opened
   let timer;
