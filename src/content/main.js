@@ -142,15 +142,37 @@
           return [...byCourse].map(([course, labels]) => ({ course, labels }));
         };
         const short = term.replace(/ Quarter| Semester/, '');
-        const enrolled = enrolledIn(await SRH.store.load(), term);
+        const state = await SRH.store.load();
+        const enrolled = enrolledIn(state, term);
+        // Workday also refuses a section that clashes with one the student is registered for.
+        const reg = state.registered[term];
+        const registered = reg ? reg.sectionIds.map((id) => state.sections[id]).filter((x) => x && x.registration === 'Registered') : [];
         const skipped = new Set();
-        const jobs = options.map((o, i) => ({
-          createName: `Option ${i + 1} - ${short}`,
-          items: itemsOf(o.sections.filter((x) => (enrolled.has(x.course) ? (skipped.add(x.course), false) : true))),
-        })).filter((j) => j.items.length);
-        const skipNote = skipped.size ? `\n\nLeft out, because you're already enrolled and Workday won't add them: ${[...skipped].join(', ')}.` : '';
+        const clashes = new Set();
+        const keep = (x) => {
+          if (enrolled.has(x.course)) { skipped.add(x.course); return false; }
+          if (registered.some((r) => SRH.sectionsConflict(r, x))) { clashes.add(`${x.course}-${x.section}`); return false; }
+          return true;
+        };
+        // Options that come out the same once those are left out are saved once.
+        const seen = new Set();
+        let dupes = 0;
+        const kept = [];
+        for (const o of options) {
+          const items = itemsOf(o.sections.filter(keep));
+          const sig = items.map((it) => it.labels.join('+')).sort().join(',');
+          if (!items.length) continue;
+          if (seen.has(sig)) { dupes += 1; continue; }
+          seen.add(sig);
+          kept.push(items);
+        }
+        const jobs = kept.map((items, i) => ({ createName: `Option ${i + 1} - ${short}`, items }));
+        let skipNote = '';
+        if (skipped.size) skipNote += `\n\nLeft out, because you're already enrolled and Workday won't add them: ${[...skipped].join(', ')}.`;
+        if (clashes.size) skipNote += `\n\nLeft out, because they clash with classes you're registered for: ${[...clashes].join(', ')}.`;
+        if (dupes) skipNote += `\n\n${dupes} option${dupes === 1 ? ' was' : 's were'} the same as another after that, so I'll save ${jobs.length}.`;
         if (!jobs.length) {
-          await panel.ask(`Nothing to save: you're already enrolled in every class in these options.`, { yes: 'OK', no: null });
+          await panel.ask(`Nothing to save: every class in these options is one you're enrolled in or that clashes with your registration.`, { yes: 'OK', no: null });
           return;
         }
         if (!(await panel.ask(`Create ${jobs.length} saved schedules in Workday?\n\n${jobs.map((j) => `"${j.createName}"`).join('\n')}${skipNote}\n\nI'll make the same clicks you would. Nothing gets registered.`, { yes: 'Create them' }))) return;

@@ -1030,7 +1030,8 @@
                   : `I'll add the ${count} classes in your new schedule to "${name}", one at a time, the same way you would. Workday checks each one; anything it refuses is listed here. Nothing gets registered.`),
                 h('button', { class: 'primary big', onclick: () => actions.onSaveToWorkday(toAdd) }, `Add ${count} class${count === 1 ? '' : 'es'} to "${name}"`));
               }
-            } else if (savingContext.stage === 'choose' || savingContext.stage === 'saved') {
+            } else if ((savingContext.stage === 'choose' || savingContext.stage === 'saved') && !(job && job.state === 'done')) {
+              // (After a finished save Workday can still show its last page; nothing to do there.)
               body.append(h('p', { class: 'lead' }, 'Finish or cancel what’s open in Workday, then click Add Course Sections to come back to the search page.'));
             } else {
               const courseCount = new Set(builderSections.map((x) => x.course)).size;
