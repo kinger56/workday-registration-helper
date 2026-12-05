@@ -100,9 +100,11 @@
 
   function ensurePanel() {
     if (panel) return panel;
+    // Redraw right after a click instead of waiting for the page to settle.
     const act = (fn) => async (...args) => {
       await fn(...args);
-      schedule();
+      clearTimeout(timer);
+      await refresh().catch((e) => console.warn('[Registration Helper]', e));
     };
     panel = SRH.panel.create({
       school,

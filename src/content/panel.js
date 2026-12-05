@@ -113,6 +113,15 @@
     .problem h3 { margin: 0 0 2px; font-size: 13px; }
     .good { color: #116329; background: #dafbe1; border-radius: 6px; padding: 6px 8px; font-size: 12px; margin: 0 0 8px; }
     .big { font-size: 13px; padding: 6px 12px; margin-top: 6px; }
+    .seg { display: flex; gap: 4px; margin-top: 4px; }
+    .seg button { flex: 1; font-size: 11px; padding: 4px 2px; line-height: 1.25; color: #57606a; }
+    .seg button b { display: block; font-size: 12px; color: #1f2328; }
+    .seg button.on { border-color: #9e1b32; background: #fff5f6; box-shadow: inset 0 -3px 0 #9e1b32; }
+    .next { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin-top: 10px; padding: 8px 10px;
+      border: 1px solid #d0d7de; border-radius: 8px; background: #f6f8fa; }
+    .next .big { margin-top: 6px; }
+    details.more { margin-top: 10px; }
+    details.more > * + * { margin-top: 4px; }
     ol.how { margin: 4px 0 8px; padding-left: 18px; font-size: 12px; }
     ol.how li { margin-bottom: 4px; }
     .ask { position: absolute; inset: 0; background: rgba(255,255,255,.96); border-radius: 12px; display: flex; flex-direction: column;
@@ -209,13 +218,12 @@
   const COLORS = ['#9e1b32', '#0969da', '#1a7f37', '#8250df', '#bc4c00', '#1b7c83', '#cf222e', '#6e7781'];
   const WEEKDAYS = [['M', 'Mon'], ['T', 'Tue'], ['W', 'Wed'], ['Th', 'Thu'], ['F', 'Fri']];
 
-  function weekView(sections, clashing, colorOf) {
+  function weekView(sections, clashing, colorOf, scale = 0.32) { // scale: px per minute
     const meetings = sections.flatMap((s) => (s.meetings || []).map((m) => ({ s, m })));
     const start = Math.min(8 * 60, ...meetings.map((x) => x.m.start));
     const end = Math.max(17 * 60, ...meetings.map((x) => x.m.end));
     const first = Math.floor(start / 60) * 60;
     const last = Math.ceil(end / 60) * 60;
-    const scale = 0.32; // px per minute
     const height = (last - first) * scale;
     const top = (min) => `${(min - first) * scale}px`;
     const hours = h('div', { class: 'hours', style: `height:${height}px` });
@@ -674,7 +682,7 @@
       h('span', null, 'Earliest class'), earliest,
       h('span', null, 'Done by'), latest,
       h('span', null, 'Days off'), h('div', { class: 'days' }, dayBoxes),
-      h('button', { class: 'save', onclick: save }, 'Save')
+      h('button', { class: onSaved ? 'save primary' : 'save', onclick: save }, onSaved ? 'Show my options' : 'Save')
     ));
     if (prefsSaved) wrap.append(h('p', { class: 'good' }, `Saved. ${prefsSummary(state.prefs).replace('Your preferences: ', '')}`));
     wrap.append(h('p', { class: 'note small' }, "Backups outside your times or days are left out unless nothing else fits."));
@@ -718,6 +726,8 @@
   const STEPS_AFTER = [['you', 'You & quarter'], ['options', 'Your 3 options'], ['fix', 'Fix what didn\u2019t register'], ['week', 'Your week'], ['save', 'Save to Workday']];
   let tab = 'schedule';
   let step = null; // a step id, or null = choose automatically
+  let shownOption = 0; // which of the 3 options is on screen
+  let shownStep = null; // the step drawn last, to scroll to the top when it changes
   let target = null; // the existing saved schedule picked to add to
   const emptyChosen = new Set(); // empty schedules the student chose to start from
   let stepFor = null; // the new schedule the chosen step belongs to
@@ -791,6 +801,9 @@
       const problems = (results || []).filter((r) => r.state === (after ? 'missing' : 'at-risk') && !changed.has(r.course));
       badge.textContent = problems.length;
       badge.hidden = problems.length === 0;
+      badge.title = after
+        ? `${problems.length} class${problems.length === 1 ? '' : 'es'} didn\u2019t register`
+        : `${problems.length} class${problems.length === 1 ? ' is' : 'es are'} closed or waitlisted in the schedule you\u2019re planning`;
 
       // Which step: the student's choice, else the first one that needs them.
       const steps = after ? STEPS_AFTER : STEPS_BEFORE;
@@ -807,6 +820,11 @@
       const at = ids.indexOf(current);
       if (SAVING_STAGES.includes(savingContext.stage) && tab !== 'schedule' && step == null) tab = 'schedule';
 
+      const scrollKey = `${tab}|${current}`;
+      const keepScroll = scrollKey === shownStep ? body.scrollTop : 0;
+      shownStep = scrollKey;
+      // Workday redraws often, and each redraw redraws the panel: keep open sections open.
+      const openLists = new Set([...body.querySelectorAll('details[open] > summary')].map((x) => x.textContent));
       body.replaceChildren();
       const tabButton = (id, label, count) => h('button', { class: tab === id ? 'on' : '', onclick: () => go(() => { tab = id; }) },
         label, count ? h('span', { class: 'count' }, count) : '');
@@ -861,7 +879,7 @@
           }));
         } else if (current === 'options') {
           body.append(h('h2', null, `Your 3 options for ${term ? term.replace(/ Quarter$/, '') : 'this quarter'}`),
-            h('p', { class: 'lead' }, 'Built from what your major still needs, what you’ve taken, and your answers: open seats only, nothing overlapping, labs with their lectures.'));
+            h('p', { class: 'lead' }, 'From what your major still needs and your answers. Open seats only, no overlaps, labs with their lectures.'));
           const scanning = job && job.kind === 'scan' && job.state === 'running';
           const progress = savingBlock();
           if (progress && job.kind === 'scan') body.append(progress);
@@ -901,45 +919,58 @@
                 : 'Your major has nothing left I can schedule automatically. Use a saved schedule below.'));
               if (opt.toFind.length) body.append(find);
             }
-            opt.schedules.forEach((sch, i) => {
-              const courses = [...new Set(sch.sections.map((x) => x.course))];
-              const colorOf = (course) => COLORS[courses.indexOf(course) % COLORS.length];
-              const using = builder && builder.sectionIds.length === sch.sections.length && sch.sections.every((x) => builder.sectionIds.includes(x.id));
-              const card = h('div', { class: `card${using ? ' on' : ''}` },
-                h('div', { class: 'line' }, h('strong', null, `Option ${i + 1}`), h('span', { class: 'meta' }, `${sch.units} units · ${courses.length} classes`), h('span', { class: 'grow' }),
-                  using ? h('span', { class: 'tag' }, '✓ Using') : h('button', { class: 'primary', onclick: () => { step = 'week'; actions.onUseOption(sch.sections.map((x) => x.id)); } }, 'Use this')));
-              card.append(weekView(sch.sections, new Set(), colorOf));
+            // One option at a time, picked with Option 1 | 2 | 3, so the choice and the
+            // buttons stay on screen instead of three tall calendars.
+            const more = h('details', { class: 'hidden-list more' }, h('summary', null, 'More choices'));
+            if (opt.schedules.length) {
+              if (shownOption >= opt.schedules.length) shownOption = 0;
+              // Same class, same colour in every option.
+              const allCourses = [...new Set(opt.schedules.flatMap((sch) => sch.sections.map((x) => x.course)))];
+              const colorOf = (course) => COLORS[allCourses.indexOf(course) % COLORS.length];
+              body.append(h('div', { class: 'seg' }, opt.schedules.map((sch, i) => h('button', {
+                class: i === shownOption ? 'on' : '',
+                onclick: () => go(() => { shownOption = i; }),
+              }, h('b', null, `Option ${i + 1}`), `${sch.units} units`))));
+              const sch = opt.schedules[shownOption];
+              const card = h('div', { class: 'card' });
+              card.append(weekView(sch.sections, new Set(), colorOf, 0.2));
               for (const r of sch.reasons) {
                 const secs = sch.sections.filter((x) => r.courses.includes(x.course.replace(/\s+/g, ' ')));
-                card.append(h('div', { class: 'meta' }, h('code', null, labelOf(secs.length ? secs : sch.sections.filter((x) => r.courses.some((c) => x.course === c)))), ` · ${r.label}`,
-                  r.check && r.check.state === 'check' ? h('span', { class: 'issue' }, ' (check prerequisite)') : ''));
+                const shown = secs.length ? secs : sch.sections.filter((x) => r.courses.some((c) => x.course === c));
+                card.append(h('div', { class: 'pick' },
+                  h('span', { class: 'dot', style: `background:${colorOf(shown.length ? shown[0].course : '')}` }),
+                  h('div', { class: 'grow' }, h('code', null, labelOf(shown)), h('div', { class: 'meta' }, r.label,
+                    r.check && r.check.state === 'check' ? h('span', { class: 'issue' }, ' (check prerequisite)') : ''))));
               }
               body.append(card);
-            });
-            if (opt.schedules.length) {
               const goal = state.prefs && state.prefs.units;
               if (goal && opt.schedules[0].units < goal) {
-                body.append(h('p', { class: 'note small' }, `These come to ${opt.schedules[0].units} units, under your ${goal}: not enough of the classes you need fit. Look up more classes (for example a Core class) in ${catalogName}, or add some in the next step.`));
+                body.append(h('p', { class: 'note small' }, `These come to fewer than your ${goal} units: not enough of the classes you need fit. You can add a class (for example a Core class) in the next step.`));
               }
-              body.append(h('button', { class: 'primary big', onclick: () => actions.onSaveOptions(opt.schedules, term) },
-                `Save all ${opt.schedules.length} to Workday as saved schedules`),
-              h('p', { class: 'note small' }, 'Creates "Option 1", "Option 2"… in Workday. When registration opens, go to one and click Register. If a class fails, come back here and I’ll find one that fits.'));
-              body.append(h('div', { class: 'line' }, find));
+              const n = opt.schedules.length;
+              body.append(h('div', { class: 'next' },
+                h('strong', null, 'What next?'),
+                h('button', { class: 'primary big', onclick: () => actions.onSaveOptions(opt.schedules, term) },
+                  n === 1 ? 'Save it to Workday' : `Save all ${n} to Workday`),
+                h('div', { class: 'meta' }, `Recommended. Makes ${n === 1 ? 'a saved schedule' : `${n} saved schedules`} in Workday, so if one fills up you can register from the next. Nothing gets registered.`),
+                h('button', { class: 'big', onclick: () => { step = 'week'; actions.onUseOption(sch.sections.map((x) => x.id)); } }, `Change Option ${shownOption + 1} first`),
+                h('div', { class: 'meta' }, 'Swap or add classes, then save just this one.')));
+              more.append(h('div', { class: 'line' }, find, h('span', { class: 'meta' }, ' if seats or classes changed.')));
             }
             const notFound = [...new Map(opt.notOffered.map((n) => [n.course, n])).values()];
             if (notFound.length) {
-              const list = h('details', { class: 'hidden-list' }, h('summary', null, `${notFound.length} class${notFound.length === 1 ? '' : 'es'} you could take weren’t found for ${term.replace(/ Quarter$/, '')}`));
-              for (const n of notFound) list.append(h('div', null, h('code', null, n.course), n.missing !== n.course ? ` (its ${n.missing} wasn’t found)` : ''));
-              list.append(h('div', { class: 'meta' }, 'Not offered this quarter, or not looked up yet.'));
-              body.append(list);
+              const list = h('div', { class: 'meta' }, h('div', null, `Not found for ${term.replace(/ Quarter$/, '')} (not offered, or not looked up yet): `,
+                notFound.map((n) => n.course + (n.missing !== n.course ? ` (its ${n.missing})` : '')).join(', ')));
+              more.append(list);
             }
             const later = new Set(opt.blocked.map((b) => b.course)).size;
-            if (later) body.append(h('p', { class: 'note small' }, `${later} more class${later === 1 ? '' : 'es'} in your major need prerequisites first, so they come in later quarters.`));
+            if (later) more.append(h('div', { class: 'meta' }, `${later} more class${later === 1 ? '' : 'es'} in your major need prerequisites first, so they come in later quarters.`));
+            if (more.children.length > 1) body.append(more);
           }
 
           // Or start from a saved schedule, or empty.
           const plans = Object.entries(state.plans).filter(([, p]) => !term || p.period === term).sort((a, b) => b[1].seenAt - a[1].seenAt);
-          const other = h('details', { class: 'hidden-list' }, h('summary', null, 'Or start from one of your saved schedules, or empty'));
+          const other = h('details', { class: 'hidden-list more' }, h('summary', null, options && options.schedules.length ? 'Start from a saved schedule you have instead' : 'Or start from one of your saved schedules, or empty'));
           for (const [k, p] of plans) {
             const on = builder && builder.key === k;
             other.append(h('div', { class: `plan-row${on ? ' on' : ''}` },
@@ -951,7 +982,7 @@
             h('div', { class: 'grow' }, h('strong', null, 'Start empty'), h('div', { class: 'meta' }, 'Add classes yourself')),
             h('button', { onclick: () => { emptyChosen.add(`scratch|${term}`); step = 'week'; actions.onUseEmpty(); } }, 'Start empty')));
           body.append(other);
-          body.append(nav(true, !!builder && builder.sectionIds.length > 0));
+          body.append(nav(true, false));
         } else if (current === 'fix') {
           body.append(h('h2', null, problems.length ? `${problems.length} class${problems.length === 1 ? '' : 'es'} didn’t register` : 'Everything registered'),
             h('p', { class: 'lead' }, 'Compared with View My Courses. Swap in a backup for anything that didn’t register.'));
@@ -1081,6 +1112,11 @@
           body.append(nav(true, false));
         }
       }
+      for (const d of body.querySelectorAll('details')) {
+        const summary = d.querySelector(':scope > summary');
+        if (summary && openLists.has(summary.textContent)) d.open = true;
+      }
+      body.scrollTop = keepScroll;
     }
 
     // A question inside the panel (pages can't rely on the browser's own pop-ups).
