@@ -16,12 +16,21 @@
     .panel.placed:not(.collapsed) { left: var(--x); top: var(--y); right: auto; max-height: none; }
     .panel.sized:not(.collapsed) { width: var(--w); height: var(--h); max-width: none; max-height: none; }
     .panel.placed:not(.collapsed):not(.sized) { max-height: calc(100vh / var(--zoom, 1) - var(--y) - 16px); }
-    .panel.sized .body { flex: 1; }
+    .panel.sized .body { flex: 1; min-height: 0; }
     .panel:not(.collapsed) header { cursor: move; touch-action: none; }
     .hbtn { background: rgba(255,255,255,.15); border-color: rgba(255,255,255,.35); color: #fff; font-size: 11px; padding: 0 6px; line-height: 18px; }
     .hbtn:hover { background: rgba(255,255,255,.3); }
-    .panel.collapsed .hbtn, .panel.collapsed .grip { display: none; }
-    .grip { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none;
+    .panel.collapsed .hbtn, .panel.collapsed .rs { display: none; }
+    .rs { position: absolute; z-index: 3; touch-action: none; }
+    .rs-n, .rs-s { left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+    .rs-n { top: -3px; } .rs-s { bottom: -3px; }
+    .rs-e, .rs-w { top: 10px; bottom: 10px; width: 6px; cursor: ew-resize; }
+    .rs-e { right: -3px; } .rs-w { left: -3px; }
+    .rs-ne, .rs-nw, .rs-se, .rs-sw { width: 14px; height: 14px; }
+    .rs-nw { left: -3px; top: -3px; cursor: nwse-resize; } .rs-ne { right: -3px; top: -3px; cursor: nesw-resize; }
+    .rs-sw { left: -3px; bottom: -3px; cursor: nesw-resize; }
+    .rs-se { right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; }
+    .grip {
       background: linear-gradient(135deg, transparent 50%, #8c959f 50%, #8c959f 60%, transparent 60%, transparent 70%, #8c959f 70%, #8c959f 80%, transparent 80%);
       border-bottom-right-radius: 12px; }
     .panel.collapsed { width: auto; right: 0; top: var(--tab-top, 45%); border-right: 0; border-radius: 12px 0 0 12px; }
@@ -940,8 +949,10 @@
       sizeButton('A+', 'Bigger', () => setZoom(ui.zoom + 0.1)),
       sizeButton('↺', 'Back to the normal size and place', () => { ui = { top: ui.top, zoom: 1 }; apply(); saveUi(); }),
       badge);
-    const grip = h('div', { class: 'grip', title: 'Drag to resize' });
-    panel.append(header, body, grip);
+    // Resize handles on every side and corner (the bottom-right one is drawn as a grip).
+    const EDGES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
+    const handles = EDGES.map((d) => h('div', { class: `rs rs-${d}${d === 'se' ? ' grip' : ''}`, title: 'Drag to resize' }));
+    panel.append(header, body, ...handles);
     shadow.append(panel);
     document.documentElement.append(host);
 
@@ -1011,25 +1022,36 @@
       else { panel.classList.toggle('collapsed'); apply(); }
     });
 
-    // The corner grip resizes the open panel.
+    // Dragging a side or corner resizes the open panel from that side; the opposite
+    // side stays where it is.
     let sizing = null;
-    grip.addEventListener('pointerdown', (e) => {
-      const r = panel.getBoundingClientRect();
-      sizing = { x: e.clientX, y: e.clientY, w: r.width, h: r.height, left: r.left, top: r.top };
-      grip.setPointerCapture(e.pointerId);
-      e.preventDefault();
+    handles.forEach((el, i) => {
+      const dir = EDGES[i];
+      el.addEventListener('pointerdown', (e) => {
+        const r = panel.getBoundingClientRect();
+        sizing = { dir, x: e.clientX, y: e.clientY, r };
+        el.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      el.addEventListener('pointermove', (e) => {
+        if (!sizing || sizing.dir !== dir) return;
+        const z = ui.zoom || 1;
+        const { r } = sizing;
+        const dx = e.clientX - sizing.x;
+        const dy = e.clientY - sizing.y;
+        const minW = 300 * z;
+        const minH = 200 * z;
+        let { left, top, right, bottom } = r;
+        if (dir.includes('e')) right = clamp(r.right + dx, left + minW, window.innerWidth);
+        if (dir.includes('w')) left = clamp(r.left + dx, 0, right - minW);
+        if (dir.includes('s')) bottom = clamp(r.bottom + dy, top + minH, window.innerHeight);
+        if (dir.includes('n')) top = clamp(r.top + dy, 0, bottom - minH);
+        Object.assign(ui, { x: left, y: top, w: (right - left) / z, h: (bottom - top) / z });
+        apply();
+      });
+      el.addEventListener('pointerup', () => { if (sizing) { sizing = null; saveUi(); } });
     });
-    grip.addEventListener('pointermove', (e) => {
-      if (!sizing) return;
-      const z = ui.zoom || 1;
-      // Pin the top-left corner where it is now, then grow or shrink from the bottom right.
-      ui.x = sizing.left;
-      ui.y = sizing.top;
-      ui.w = clamp(sizing.w + e.clientX - sizing.x, 300 * z, window.innerWidth - sizing.left - 8) / z;
-      ui.h = clamp(sizing.h + e.clientY - sizing.y, 200 * z, window.innerHeight - sizing.top - 8) / z;
-      apply();
-    });
-    grip.addEventListener('pointerup', () => { if (sizing) { sizing = null; saveUi(); } });
 
     let last = null; // the last render's arguments, to redraw when a tab or step changes
     const go = (change) => { change(); if (last) render(last); };
