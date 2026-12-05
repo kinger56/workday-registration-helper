@@ -270,9 +270,13 @@
     const builder = SRH.store.currentBuilder(state);
     const results = analyze(state, evaluation, eligible, builder);
     const options = planOptions(state, evaluation, taken);
+    const program = currentProgram(state);
+    const roadmap = program && evaluation
+      ? SRH.buildRoadmap({ program, plan: (SRH.fourYearPlans || {})[program.id] || null, taken, evaluation, data: courseData })
+      : null;
     const p = ensurePanel();
     p.setVisible(true);
-    p.render({ state, page, results, evaluation, eligible, builder, options, saving: { job, stage: SRH.saver.stage(), scheduleName: page.kind === 'addSearch' ? SRH.saver.scheduleName() : null } });
+    p.render({ state, page, results, evaluation, eligible, builder, options, roadmap, saving: { job, stage: SRH.saver.stage(), scheduleName: page.kind === 'addSearch' ? SRH.saver.scheduleName() : null } });
     const problems = results ? results.filter((r) => r.state === 'missing' || r.state === 'at-risk').length : 0;
     if (problems > lastProblems) p.expand(); // open by itself when something new needs attention
     lastProblems = problems;

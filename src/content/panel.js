@@ -54,6 +54,47 @@
     .req.done .state, .req.on-track .state { background: #dafbe1; color: #116329; }
     .req.missing .state { background: #ffebe9; color: #cf222e; }
     .req.manual .state { background: #eaeef2; color: #57606a; }
+    .major h2 { margin-bottom: 6px; }
+    .major > select { width: 100%; margin-bottom: 4px; }
+    .map { position: relative; margin: 8px 0 10px; }
+    .map-head { display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
+    .map-head .map-open { margin-left: auto; font-size: 11px; padding: 1px 8px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 10px; color: #57606a; margin: 4px 0 2px; }
+    .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 3px; vertical-align: -1px; border: 1px solid; }
+    .map-area { position: relative; }
+    .map-area .arrows { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+    .arrows path { fill: none; stroke: #8c959f; stroke-width: 1; opacity: .45; }
+    .arrows path.todo { stroke: #cf222e; }
+    .map:not(.big) .arrows path { opacity: 0; }
+    .map.big .arrows path { opacity: .3; }
+    .map.focus .arrows path { opacity: .06; }
+    .map.focus:not(.big) .arrows path:not(.hi) { opacity: 0; }
+    .map.focus .arrows path.hi { opacity: 1; stroke-width: 1.6; }
+    .node.pinned { box-shadow: 0 0 0 2px #0969da; }
+    .map.focus .node { opacity: .35; }
+    .map.focus .node.near { opacity: 1; }
+    .year { font-size: 11px; font-weight: 700; color: #1f2328; margin: 10px 0 2px; border-bottom: 1px solid #eaeef2; }
+    .qgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 14px; }
+    .qcol { display: flex; flex-direction: column; gap: 4px; position: relative; z-index: 1; }
+    .qname { font-size: 10px; color: #8c959f; }
+    .anyq { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; position: relative; z-index: 1; }
+    .anyq .qname { margin-right: 4px; }
+    .node { font: 600 10px ui-monospace, Menlo, monospace; border: 1px solid; border-radius: 5px; padding: 2px 4px; line-height: 1.2;
+      background: #fff; cursor: pointer; transition: opacity .1s; }
+    .node small { display: block; font-weight: 400; font-size: 9px; }
+    .n-done { background: #dafbe1; border-color: #1a7f37; color: #116329; }
+    .n-in-progress { background: #f0fff4; border-color: #1a7f37; border-style: dashed; color: #116329; }
+    .n-needed { background: #ffebe9; border-color: #cf222e; color: #a40e26; }
+    .n-slot { background: #f6f8fa; border-color: #d0d7de; color: #57606a; font-family: inherit; font-weight: 400; }
+    .overlay { position: fixed; inset: 0; background: rgba(31,35,40,.45); z-index: 2147483647; display: flex; align-items: center; justify-content: center; }
+    .sheet { position: relative; background: #fff; border-radius: 12px; padding: 16px 20px; width: min(960px, 94vw); max-height: 90vh; overflow: auto;
+      font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1f2328; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+    .sheet .close { position: absolute; right: 10px; top: 8px; font-size: 18px; padding: 0 8px; }
+    .map.big .node { font-size: 12px; padding: 4px 6px; }
+    .map.big .node small { font-size: 11px; }
+    .map.big .qgrid { gap: 6px 40px; }
+    .map.big .qname, .map.big .legend { font-size: 12px; }
+    .map.big .year { font-size: 13px; }
     .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
     .chip { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid #d0d7de; border-radius: 10px; padding: 0 6px; display: inline-flex; gap: 4px; align-items: center; }
     .chip button { border: 0; background: none; color: #0969da; padding: 0; font-size: 10px; }
@@ -501,21 +542,20 @@
   }
 
   let currentEvaluation = null; // the student's major progress, for "Counts toward" labels
-  let majorOpen = true; // keep the major section open across re-draws
+  let majorOpen = false; // keep the requirement list open or closed across re-draws
 
   const REQ_LABEL = { done: 'Done', 'on-track': 'On track', missing: 'Needed', manual: 'Check' };
 
   // "Your major": progress through the major's requirements, from View My Courses
   // plus any AP/transfer credit the student marks.
-  function majorBlock({ state, evaluation, programs, onSelectProgram, onAddCredit, onRemoveCredit }) {
-    const wrap = h('details', { class: 'major' });
-    wrap.open = majorOpen;
-    wrap.addEventListener('toggle', () => { majorOpen = wrap.open; });
+  function majorBlock({ state, evaluation, programs, roadmap, takenFrom, onSelectProgram, onAddCredit, onRemoveCredit }) {
+    const top = h('div', { class: 'major' });
     const c = evaluation && evaluation.counts;
-    wrap.append(h('summary', null, evaluation
-      ? `Your major: ${c.done} done, ${c.onTrack} on track, ${c.missing} still needed`
-      : programs.length ? 'Your major: choose it to see what you still need' : "Your major: this school's majors aren't added yet"));
-    if (!programs.length) return wrap;
+    top.append(h('h2', null, 'Your major'));
+    if (!programs.length) {
+      top.append(h('p', { class: 'note' }, "This school's majors aren't added yet."));
+      return top;
+    }
 
     const chosen = state.program || state.detectedProgram || '';
     const select = h('select', { onchange: (e) => onSelectProgram(e.target.value) },
@@ -525,16 +565,31 @@
         if (p.id === chosen) opt.selected = true;
         return opt;
       }));
-    wrap.append(select);
-    if (!evaluation) return wrap;
+    top.append(select);
+    if (!evaluation) {
+      top.append(h('p', { class: 'note small' }, 'Choose it to see your classes year by year, and what you still need.'));
+      return top;
+    }
 
     const prog = evaluation.program;
-    wrap.append(h('p', { class: 'note small' },
-      'From the ', h('a', { href: prog.source, target: '_blank', rel: 'noopener' }, `${prog.catalogYear} Bulletin`),
-      '. Uses the classes in View My Courses (open it to update) and credit you mark. Grades are not checked. Not official: your Academic Progress page and advisor have the final say.'));
+    // Where "taken" comes from, in plain words.
+    top.append(h('p', { class: 'note small' },
+      takenFrom
+        ? `Your classes come from Workday\u2019s View My Courses (read ${ago(takenFrom)}), plus AP or transfer credit you mark below. `
+        : 'I don\u2019t know your classes yet: open ', takenFrom ? '' : h('a', { href: savedSchedulesLink().replace('View%20My%20Saved%20Schedules', 'View%20My%20Courses') }, 'View My Courses'),
+      takenFrom ? 'Open it again after grades post to update. ' : ' once and I\u2019ll read them. ',
+      'Requirements from the ', h('a', { href: prog.source, target: '_blank', rel: 'noopener' }, `${prog.catalogYear} Bulletin`),
+      '. Not official: your Academic Progress page and advisor have the final say.'));
     if (!prog.checked) {
-      wrap.append(h('p', { class: 'note warn' }, 'Not yet checked by a student in this major. Compare it with the Bulletin before relying on it.'));
+      top.append(h('p', { class: 'note warn' }, 'Not yet checked by a student in this major. Compare it with the Bulletin before relying on it.'));
     }
+    if (roadmap) top.append(roadmapView(roadmap));
+
+    const wrap = h('details', { class: 'major' });
+    wrap.open = majorOpen;
+    wrap.addEventListener('toggle', () => { majorOpen = wrap.open; });
+    wrap.append(h('summary', null, `Requirement list: ${c.done} done, ${c.onTrack} on track, ${c.missing} still needed`));
+    top.append(wrap);
 
     for (const r of evaluation.requirements) {
       const row = h('div', { class: `req ${r.state}` }, h('span', { class: 'state' }, REQ_LABEL[r.state]), r.label);
@@ -561,7 +616,124 @@
         state.credits.map((code) => h('span', { class: 'chip' }, code,
           h('button', { title: 'Remove', onclick: () => onRemoveCredit(code) }, '×')))));
     }
+    return top;
+  }
+
+  // ---- The major map: classes by year and quarter, arrows from prerequisites ----
+  const MAP_STATUS = {
+    done: 'Done', 'in-progress': 'Taking now', registered: 'Registered', needed: 'Still needed', slot: 'Core or elective (not tracked)',
+  };
+  const YEAR_NAMES = ['First year', 'Second year', 'Third year', 'Fourth year'];
+
+  function roadmapView(rm, { big = false } = {}) {
+    const wrap = h('div', { class: `map${big ? ' big' : ''}` });
+    const k = rm.counts;
+    wrap.append(h('div', { class: 'map-head' },
+      h('strong', null, rm.estimated ? 'Your classes in order' : 'Your 4-year plan'),
+      h('span', { class: 'meta' }, ` ${k.done} done · ${k['in-progress'] + k.registered} taking or registered · ${k.needed} still needed`),
+      big ? '' : h('button', { class: 'map-open', title: 'Open the plan full size', onclick: () => openBigMap(rm) }, 'Full size')));
+    wrap.append(h('div', { class: 'legend' }, ['done', 'in-progress', 'needed', 'slot'].map((st) =>
+      h('span', null, h('i', { class: `n-${st}` }), st === 'in-progress' ? 'Taking now or registered' : MAP_STATUS[st]))));
+
+    const area = h('div', { class: 'map-area' });
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'arrows');
+    area.append(svg);
+    const els = new Map();
+    let pinned = big ? null : mapPinned; // survives Workday's redraws
+    const nodeEl = (n) => {
+      const label = n.course || n.slot;
+      const sub = n.as && n.course && n.as !== n.course ? `as ${n.as}` : n.as && !n.course ? n.as : '';
+      const el = h('div', {
+        class: `node n-${n.status === 'registered' ? 'in-progress' : n.status}`,
+        title: [label + (n.alts.length ? ` (or ${n.alts.join(', ')})` : ''), MAP_STATUS[n.status] + (n.as ? `: ${n.as}` : ''), n.order ? 'The plan lets you take this in any order with the others marked "any order" that year.' : ''].filter(Boolean).join('\n'),
+      }, label, sub ? h('small', null, sub) : '');
+      els.set(n.id, el);
+      el.addEventListener('mouseenter', () => highlight(pinned != null ? pinned : n.id));
+      el.addEventListener('mouseleave', () => highlight(pinned));
+      // Click (or tap) keeps a class's arrows showing until it's clicked again.
+      el.addEventListener('click', () => {
+        if (pinned != null) els.get(pinned).classList.remove('pinned');
+        pinned = pinned === n.id ? null : n.id;
+        if (!big) mapPinned = pinned;
+        if (pinned != null) el.classList.add('pinned');
+        highlight(pinned);
+      });
+      return el;
+    };
+    for (let y = 1; y <= 4; y += 1) {
+      const inYear = rm.nodes.filter((n) => n.y === y);
+      if (!inYear.length) continue;
+      area.append(h('div', { class: 'year' }, YEAR_NAMES[y - 1]));
+      const grid = h('div', { class: 'qgrid' });
+      for (const q of SRH.QUARTERS) {
+        grid.append(h('div', { class: 'qcol' }, h('div', { class: 'qname' }, q), inYear.filter((n) => n.q === q).map(nodeEl)));
+      }
+      area.append(grid);
+      const any = inYear.filter((n) => !n.q);
+      if (any.length) area.append(h('div', { class: 'anyq' }, h('span', { class: 'qname' }, 'Any quarter this year'), any.map(nodeEl)));
+    }
+    wrap.append(area);
+    if (rm.estimated) {
+      wrap.append(h('p', { class: 'note small' }, 'No sample plan from your department is added yet, so classes are placed by their prerequisites: each one comes after the classes it needs.'));
+    } else {
+      wrap.append(h('p', { class: 'note small' }, 'Layout from your department’s ', h('a', { href: rm.plan.source, target: '_blank', rel: 'noopener' }, 'sample 4-year plan'),
+        ` (updated ${rm.plan.updated}). Arrows go from a prerequisite to the class it unlocks; point at a class to see its own. It’s a suggestion: you can be ahead or behind it.`));
+    }
+
+    // Draw the arrows once the boxes have a size, and again if the panel changes size.
+    const paths = [];
+    function draw() {
+      const box = area.getBoundingClientRect();
+      if (!box.width) return;
+      svg.setAttribute('width', box.width);
+      svg.setAttribute('height', box.height);
+      svg.replaceChildren();
+      paths.length = 0;
+      for (const e of rm.edges) {
+        const a = els.get(e.from).getBoundingClientRect();
+        const b = els.get(e.to).getBoundingClientRect();
+        const side = Math.abs(a.top - b.top) < a.height && b.left > a.right; // same row: left to right
+        const [x1, y1, x2, y2] = side
+          ? [a.right - box.left, a.top + a.height / 2 - box.top, b.left - box.left, b.top + b.height / 2 - box.top]
+          : [a.left + a.width / 2 - box.left, a.bottom - box.top, b.left + b.width / 2 - box.left, b.top - box.top];
+        const d = side
+          ? `M${x1},${y1} C${x1 + 12},${y1} ${x2 - 12},${y2} ${x2},${y2}`
+          : `M${x1},${y1} C${x1},${y1 + 18} ${x2},${y2 - 18} ${x2},${y2}`;
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', d);
+        path.setAttribute('class', rm.nodes[e.to].status === 'needed' ? 'todo' : 'met');
+        path.setAttribute('marker-end', 'url(#srh-arrow)');
+        svg.append(path);
+        paths.push({ e, path });
+      }
+      const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+      defs.innerHTML = '<marker id="srh-arrow" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#8c959f"/></marker>';
+      svg.prepend(defs);
+      if (pinned != null && els.has(pinned)) { els.get(pinned).classList.add('pinned'); highlight(pinned); }
+    }
+    function highlight(id) {
+      wrap.classList.toggle('focus', id != null);
+      const near = new Set([id]);
+      for (const { e, path } of paths) {
+        const on = id != null && (e.from === id || e.to === id);
+        path.classList.toggle('hi', on);
+        if (on) { near.add(e.from); near.add(e.to); }
+      }
+      for (const [nid, el] of els) el.classList.toggle('near', id != null && near.has(nid));
+    }
+    new ResizeObserver(() => draw()).observe(area);
     return wrap;
+  }
+
+  let shadowRoot = null; // where the full-size map opens
+  let mapPinned = null; // the class clicked on the panel's map
+  function openBigMap(rm) {
+    if (!shadowRoot) return;
+    const close = () => overlay.remove();
+    const overlay = h('div', { class: 'overlay', onclick: (e) => { if (e.target === overlay) close(); } },
+      h('div', { class: 'sheet' }, h('button', { class: 'close', onclick: close, title: 'Close' }, '×'), roadmapView(rm, { big: true })));
+    shadowRoot.append(overlay);
   }
 
   // On a course search page: which classes shown count toward something still needed.
@@ -724,7 +896,7 @@
   // "Fix" only appears after registering, for classes that didn't register.
   const STEPS_BEFORE = [['you', 'You & quarter'], ['options', 'Your 3 options'], ['week', 'Your week'], ['save', 'Save to Workday']];
   const STEPS_AFTER = [['you', 'You & quarter'], ['options', 'Your 3 options'], ['fix', 'Fix what didn\u2019t register'], ['week', 'Your week'], ['save', 'Save to Workday']];
-  let tab = 'schedule';
+  let tab = 'major';
   let step = null; // a step id, or null = choose automatically
   let shownOption = 0; // which of the 3 options is on screen
   let shownStep = null; // the step drawn last, to scroll to the top when it changes
@@ -740,6 +912,7 @@
     actions = { onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onReplan, onUseOption, onFindClasses, onSaveOptions };
     const host = document.createElement('srh-panel');
     const shadow = host.attachShadow({ mode: 'open' });
+    shadowRoot = shadow;
     shadow.append(h('style', null, CSS));
     const panel = h('div', { class: 'panel collapsed' });
     const badge = h('span', { class: 'badge', hidden: '' });
@@ -779,7 +952,8 @@
 
     function render(args) {
       last = args;
-      const { state, page, results, evaluation, eligible, builder, options, saving } = args;
+      const { state, page, results, evaluation, eligible, builder, options, saving, roadmap = null } = args;
+      const takenFrom = Math.max(0, ...Object.values(state.registered).map((r) => r.seenAt || 0)) || null;
       currentEvaluation = evaluation || null;
       savingContext = saving || { job: null, stage: null, scheduleName: null };
       builderNow = builder || null;
@@ -830,8 +1004,8 @@
         label, count ? h('span', { class: 'count' }, count) : '');
       const needed = neededOnPage(page, evaluation, eligible, state);
       body.append(h('div', { class: 'tabs' },
-        tabButton('schedule', 'Schedule', problems.length),
         tabButton('major', 'Major', needed && page.kind === 'catalog' ? '!' : 0),
+        tabButton('schedule', 'Schedule', problems.length),
         tabButton('settings', state.prefs ? 'Settings' : 'Settings •')));
 
       if (page.unsupported) {
@@ -846,7 +1020,7 @@
       }
 
       if (tab === 'major') {
-        body.append(majorBlock({ state, evaluation, programs, onSelectProgram, onAddCredit, onRemoveCredit }));
+        body.append(majorBlock({ state, evaluation, programs, roadmap, takenFrom, onSelectProgram, onAddCredit, onRemoveCredit }));
         if (needed) body.append(needed);
         else if (page.kind !== 'catalog') body.append(h('p', { class: 'note small' }, `Open ${catalogName} to see which classes there count toward your major.`));
       } else if (tab === 'settings') {
