@@ -161,6 +161,7 @@
         await SRH.saver.start({
           period: term, items: jobs[0].items, createName: jobs[0].createName, next: jobs.slice(1),
           url: school.links.catalog ? location.origin + school.links.catalog : null, level: school.academicLevel,
+          listUrl: school.links.savedSchedules ? location.origin + school.links.savedSchedules : null,
         });
       },
       onBuilderAdd: act((ids, replaces) => SRH.store.builderAdd(ids, replaces)),
@@ -201,6 +202,7 @@
           createName,
           target: createName ? null : (onSearchPage ? null : target),
           url: path ? location.origin + path : null,
+          listUrl: school.links.savedSchedules ? location.origin + school.links.savedSchedules : null,
           level: school.academicLevel,
         });
       },

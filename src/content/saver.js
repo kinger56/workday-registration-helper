@@ -392,7 +392,7 @@
           if (job.next && job.next.length) {
             const [nextOne, ...rest] = job.next;
             const fresh = {
-              ...job, ...nextOne, next: rest, index: 0, results: [], step: null, created: false, schedule: nextOne.createName,
+              ...job, ...nextOne, next: rest, index: 0, results: [], step: null, created: false, target: null, waitSig: null, schedule: nextOne.createName,
               create: { name: nextOne.createName }, done: (job.done || []).concat({ schedule: job.schedule, results: job.results }),
             };
             delete fresh.createName;
@@ -469,7 +469,13 @@
           // from the saved schedule if Workday shows it, else stop.
           const again = await waitFor(() => buttonWithText('Add Course Sections') || (stage() === 'search' ? 'here' : null), 15000);
           if (again && again !== 'here') again.click();
-          else if (!again) {
+          else if (!again && job.listUrl) {
+            // Workday went back to the section's page: carry on from the saved schedules list.
+            job.target = job.schedule;
+            await save(job);
+            location.href = job.listUrl;
+            return;
+          } else if (!again) {
             job.state = 'stopped';
             job.error = `Open "${job.schedule}" in View My Saved Schedules and choose Actions → Add Course Sections, then click Continue in this panel.`;
             await save(job);
@@ -485,6 +491,14 @@
             job.step = null;
             await save(job);
             continue;
+          }
+          // A new schedule that already has its first class, but Workday is showing some
+          // other page: add the rest from the saved schedules list.
+          if (job.created && job.listUrl && where && where !== 'planList' && !location.href.startsWith(job.listUrl)) {
+            job.target = job.schedule;
+            await save(job);
+            location.href = job.listUrl;
+            return;
           }
           // Stuck: the same place with no progress for a while. Stop and say so, rather
           // than waiting forever.
@@ -520,10 +534,11 @@
   // url: a Workday page to open first when the student isn't on the right one.
   // level: the Academic Level for the course search form.
   // next: more saved schedules to create afterwards, [{ createName, items }].
-  async function start({ period, items, createName, target, url, level, next }) {
+  // listUrl: View My Saved Schedules, to add the rest of a new schedule's classes from.
+  async function start({ period, items, createName, target, url, level, next, listUrl }) {
     const job = {
       schedule: createName || target || scheduleName(), period, items, index: 0, results: [], state: 'running', step: null, startedAt: Date.now(), runId: newRunId(),
-      target: target || null, level: level || null, url: url || null, next: next || [],
+      target: target || null, level: level || null, url: url || null, next: next || [], listUrl: listUrl || null,
       ...(createName ? { create: { name: createName }, created: false } : {}),
     };
     await save(job, { force: true });
