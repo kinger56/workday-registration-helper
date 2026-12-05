@@ -20,7 +20,9 @@ Registering from a saved schedule usually works, until one class is full. Then y
 - **My schedule:** one place for your whole schedule: a week view, total units against your goal, clashes and closed sections flagged. "Add to my schedule" on any suggestion swaps that course in. When it's right, save it to Workday: from the course search, **Create** makes a new saved schedule with every class in it (lecture and lab included), or from an existing saved schedule's **Add Course Sections**, **Add** puts the classes into that one.
 - **Ranking:** open before waitlist, more seats first, and a small bonus for no 8 AM classes.
 - Shows when each section was last seen, so you know how fresh the seat count is.
-- **Your major:** shows which major requirements you've finished, are taking, or still need, from the classes in View My Courses plus any AP or transfer credit you mark. Course search results and backups are labelled with what they count toward, and full classes get backups that fill the same requirement.
+- **Your major (the first tab):** shows which major requirements you've finished, are taking, or still need, from the classes in View My Courses plus any AP or transfer credit you mark. Course search results and backups are labelled with what they count toward, and full classes get backups that fill the same requirement.
+- **4-year plan map:** your major's classes by year and quarter, green when done, dashed green when you're taking or registered for them, red when still needed. Click a class to see arrows to its prerequisites and what it unlocks; **Full size** shows them all. SCU CSE follows the School of Engineering's sample 4-year plan; other majors are ordered by prerequisites.
+- **Move and resize:** drag the header to move the open panel, drag any side or corner to resize it, and use A− / A+ to make text smaller or bigger (↺ resets). It remembers where you left it.
 
 ## What it never does
 
