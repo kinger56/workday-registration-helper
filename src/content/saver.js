@@ -65,6 +65,7 @@
   const FORM_TITLE = /Add Course Sections? to Saved Schedule/i;
   const CREATE_TITLE = /Create Student Registration Saved Schedule/i;
   const SECTION_TITLE = /View Course Section/i;
+  const STUCK_MS = 45000; // no progress for this long: stop and tell the student
   const CREATE_OPTION = 'Create Student Registration Saved Schedule';
 
   // Workday's pop-ups are position: fixed, so offsetParent can't tell if something shows.
@@ -318,7 +319,8 @@
       if (alerts.length) notes.push(`Workday says: ${alerts.join(' ')}`);
       return { ok: true, message: notes.length ? `Added. ${notes.join('. ')}.` : 'Added' };
     }
-    const message = outcome ? outcome.errors.map((e) => e.text).join(' ') : "Workday didn't answer in time.";
+    let message = outcome ? outcome.errors.map((e) => e.text).join(' ') : "Workday didn't answer in time.";
+    if (/already enrolled/i.test(message)) message = `You're already enrolled in ${item.course}, so Workday won't put another section of it in a saved schedule.`;
     // Back out of this class so the next one can be tried.
     const cancel = [...document.querySelectorAll('[data-automation-id=wd-CommandButton_uic_cancelButton]')].filter(visible).pop();
     if (cancel) cancel.click();
@@ -474,6 +476,18 @@
             job.step = null;
             await save(job);
             continue;
+          }
+          // Stuck: the same place with no progress for a while. Stop and say so, rather
+          // than waiting forever.
+          const sig = `${job.index}|${job.step}|${!!job.created}|${where}|${location.pathname}`;
+          if (job.waitSig !== sig) {
+            job.waitSig = sig;
+            job.waitSince = Date.now();
+            await save(job);
+          } else if (Date.now() - job.waitSince > STUCK_MS) {
+            job.state = 'stopped';
+            job.error = `I got stuck on this Workday page${item ? ` while adding ${item.labels.join(' + ')}` : ''}. Close any Workday pop-up, then click Continue to try again.`;
+            await save(job);
           }
           return;
         }

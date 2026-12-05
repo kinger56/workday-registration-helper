@@ -25,6 +25,15 @@
   async function load() {
     const data = await chrome.storage.local.get(KEY);
     const state = Object.assign(empty(), data[KEY] || {});
+    // Older versions could read a pop-up's buttons as a saved schedule's name ("CancelOK").
+    for (const [k, plan] of Object.entries(state.plans)) {
+      if (SRH.isButtonText(plan.name)) {
+        delete state.plans[k];
+        delete state.builders[k];
+        if (state.activePlan === k) state.activePlan = null;
+        if (state.lastPlanPage === k) state.lastPlanPage = null;
+      }
+    }
     delete state.builder; // replaced by builders (v0.3 development builds)
     return state;
   }

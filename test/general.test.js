@@ -181,3 +181,11 @@ test('recognises registration pages by their titles', () => {
   assert.equal(kind('Home - Workday'), 'other');
   assert.equal(kind('My Paycheck - Workday'), 'other');
 });
+
+test('button labels are not a saved schedule name', () => {
+  const { isButtonText } = require('../src/schools.js');
+  assert.equal(isButtonText('CancelOK'), true);
+  assert.equal(isButtonText('Cancel OK'), true);
+  assert.equal(isButtonText('My Winter 2027 schedule'), false);
+  assert.equal(isButtonText('Test'), false);
+});

@@ -37,6 +37,13 @@
     return taken.concat(SRH.impliedCredits(taken, courseData));
   }
 
+  // Courses the student is registered for in a term: Workday won't add another section
+  // of one to a saved schedule.
+  function enrolledIn(state, term) {
+    const reg = state.registered[term];
+    return new Set(reg ? reg.sectionIds.map((id) => state.sections[id]).filter((s) => s && s.registration === 'Registered').map((s) => s.course) : []);
+  }
+
   function evaluateMajor(state, taken) {
     const program = currentProgram(state);
     return program ? SRH.evaluateProgram(program, taken) : null;
@@ -135,8 +142,18 @@
           return [...byCourse].map(([course, labels]) => ({ course, labels }));
         };
         const short = term.replace(/ Quarter| Semester/, '');
-        const jobs = options.map((o, i) => ({ createName: `Option ${i + 1} - ${short}`, items: itemsOf(o.sections) }));
-        if (!(await panel.ask(`Create ${jobs.length} saved schedules in Workday?\n\n${jobs.map((j) => `"${j.createName}"`).join('\n')}\n\nI'll make the same clicks you would. Nothing gets registered.`, { yes: 'Create them' }))) return;
+        const enrolled = enrolledIn(await SRH.store.load(), term);
+        const skipped = new Set();
+        const jobs = options.map((o, i) => ({
+          createName: `Option ${i + 1} - ${short}`,
+          items: itemsOf(o.sections.filter((x) => (enrolled.has(x.course) ? (skipped.add(x.course), false) : true))),
+        })).filter((j) => j.items.length);
+        const skipNote = skipped.size ? `\n\nLeft out, because you're already enrolled and Workday won't add them: ${[...skipped].join(', ')}.` : '';
+        if (!jobs.length) {
+          await panel.ask(`Nothing to save: you're already enrolled in every class in these options.`, { yes: 'OK', no: null });
+          return;
+        }
+        if (!(await panel.ask(`Create ${jobs.length} saved schedules in Workday?\n\n${jobs.map((j) => `"${j.createName}"`).join('\n')}${skipNote}\n\nI'll make the same clicks you would. Nothing gets registered.`, { yes: 'Create them' }))) return;
         if (root.SRH_DEMO_URL) {
           await panel.ask('Demo: on Workday this opens the course search, creates each saved schedule with Workday\u2019s Create button and adds its classes, then moves on to the next one.', { yes: 'OK', no: null });
           return;
@@ -151,7 +168,15 @@
       onBuilderReset: act(() => SRH.store.builderReset()),
       // Put the new schedule into a Workday saved schedule: a new one (createName) or an
       // existing one (target). If the right Workday page isn't open, the saver opens it.
-      onSaveToWorkday: async (sections, { createName, target } = {}) => {
+      onSaveToWorkday: async (all, { createName, target } = {}) => {
+        const enrolled = enrolledIn(await SRH.store.load(), all[0] && all[0].period);
+        const sections = all.filter((x) => !enrolled.has(x.course));
+        const skipped = [...new Set(all.filter((x) => enrolled.has(x.course)).map((x) => x.course))];
+        const skipNote = skipped.length ? `\n\nLeft out, because you're already enrolled and Workday won't add them: ${skipped.join(', ')}.` : '';
+        if (!sections.length) {
+          await panel.ask(`Nothing to save: you're already enrolled in ${skipped.join(', ')}.`, { yes: 'OK', no: null });
+          return;
+        }
         const byCourse = new Map();
         for (const s of sections.slice().sort((a, b) => (a.format === 'Lecture' ? 0 : 1) - (b.format === 'Lecture' ? 0 : 1))) {
           if (!byCourse.has(s.course)) byCourse.set(s.course, []);
@@ -164,7 +189,7 @@
         const question = createName
           ? `Create a new saved schedule "${name}" in Workday and add ${n} to it?`
           : `Add ${n} to your saved schedule "${name}"?`;
-        if (!(await panel.ask(`${question}\n\nI'll open the Workday pages and make the same clicks you would. It never registers you.`, { yes: createName ? 'Create it' : 'Add them' }))) return;
+        if (!(await panel.ask(`${question}${skipNote}\n\nI'll open the Workday pages and make the same clicks you would. It never registers you.`, { yes: createName ? 'Create it' : 'Add them' }))) return;
         if (root.SRH_DEMO_URL) {
           await panel.ask('Demo: on Workday this opens the right page and does it for you.', { yes: 'OK', no: null });
           return;

@@ -88,7 +88,12 @@
     return 'other';
   }
 
-  const api = { SCHOOLS, tenantFromUrl, schoolFor, pageKindFromTitle };
+  // Text that is only Workday button labels, e.g. "CancelOK" or "Cancel OK".
+  function isButtonText(text) {
+    return /^(?:cancel|ok|submit|save|done|close)+$/i.test(String(text || '').replace(/[\s|·]+/g, ''));
+  }
+
+  const api = { SCHOOLS, tenantFromUrl, schoolFor, pageKindFromTitle, isButtonText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SRH = Object.assign(root.SRH || {}, api);
 })(typeof globalThis !== 'undefined' ? globalThis : this);

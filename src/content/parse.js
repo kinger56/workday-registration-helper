@@ -56,7 +56,9 @@
   function savedScheduleName() {
     const text = document.body.innerText || '';
     const m = /Saved Schedule Name\s+(?:Saved Schedule Name\s+)?([^\n]+)/.exec(text);
-    return m ? m[1].trim() : 'Saved schedule';
+    const name = m ? m[1].trim() : '';
+    // On a pop-up the label can be followed by its buttons ("Cancel", "OK"), not a name.
+    return name && !SRH.isButtonText(name) ? name : 'Saved schedule';
   }
 
   function isSectionColumn(name) {
