@@ -878,10 +878,24 @@
             const find = h('button', { class: opt.schedules.length ? '' : 'primary big', onclick: () => actions.onFindClasses() },
               opt.schedules.length ? `Look up classes again (${opt.toFind.length})` : `Find my classes for ${term.replace(/ Quarter$/, '')}`);
             const lookedUp = job && job.kind === 'scan' && job.state === 'done' && job.period === term;
-            if (!opt.schedules.length && lookedUp) {
-              body.append(h('p', { class: 'note warn' }, `I looked up ${job.items.length} classes, but Workday doesn\u2019t list sections for them in ${term} yet. SCU posts each quarter\u2019s classes a few weeks before registration, so try again once it\u2019s up.`));
+            const short = term.replace(/ Quarter$/, '');
+            const unitsBy = new Map(); // a course's lecture and lab can both list its units
+            for (const x of opt.registeredNow) unitsBy.set(x.course, Math.max(unitsBy.get(x.course) || 0, parseFloat(x.units) || 0));
+            const regUnits = [...unitsBy.values()].reduce((n, u) => n + u, 0);
+            if (opt.replan) {
+              body.append(h('p', { class: 'note small' }, `Planning ${short} from scratch, as if you weren\u2019t registered for it. `,
+                h('a', { href: '#', onclick: (e) => { e.preventDefault(); actions.onReplan(term, false); } }, 'Use my registration')));
+            } else if (opt.registeredNow.length && !opt.schedules.length) {
+              const courses = [...new Set(opt.registeredNow.map((x) => x.course))];
+              body.append(h('p', { class: 'note' }, `You\u2019re already registered for ${regUnits ? `${regUnits} units in ` : ''}${short}: ${courses.join(', ')}. That covers what your major needs next, so there\u2019s nothing to add.`),
+                h('button', { class: 'primary', onclick: () => actions.onReplan(term, true) }, `Plan ${short} from scratch`),
+                h('p', { class: 'note small' }, 'Builds 3 options as if you hadn\u2019t registered, to compare with yours. Or choose the next quarter at the top.'));
+            } else if (!opt.schedules.length && lookedUp && !opt.seenTerm) {
+              body.append(h('p', { class: 'note warn' }, `I looked up ${job.items.length} classes, but Workday doesn\u2019t list any sections for ${term} yet. SCU posts each quarter\u2019s classes a few weeks before registration, so try again once it\u2019s up.`));
+            } else if (!opt.schedules.length && lookedUp) {
+              body.append(h('p', { class: 'note warn' }, `I looked up ${job.items.length} classes, but none of them have open sections that fit your answers in ${term}. Try a different earliest class or days off in step 1.`));
             }
-            if (!opt.schedules.length) {
+            if (!opt.schedules.length && !(opt.registeredNow.length && !opt.replan)) {
               body.append(h('p', { class: 'note' }, opt.toFind.length
                 ? `I need to see which sections of your ${opt.toFind.length} next classes are offered in ${term}. This opens ${catalogName} and searches each one (it only reads).`
                 : 'Your major has nothing left I can schedule automatically. Use a saved schedule below.'));

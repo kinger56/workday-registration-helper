@@ -155,10 +155,17 @@
     s.activePlan = null;
   });
 
+  // Plan a quarter as if not registered for it yet (re-planning, or trying the options).
+  const setReplan = (term, on) => update((s) => {
+    s.replan = Object.assign({}, s.replan);
+    if (on) s.replan[term] = true;
+    else delete s.replan[term];
+  });
+
   async function clear() {
     await chrome.storage.local.remove(KEY);
     return empty();
   }
 
-  root.SRH = Object.assign(root.SRH || {}, { store: { useSchool, load, record, setActivePlan, setProgram, setDetectedProgram, addCredit, removeCredit, setPrefs, builderAdd, builderRemove, builderReset, currentBuilder, currentTerm, setTerm, useEmpty, builderSet, clear } });
+  root.SRH = Object.assign(root.SRH || {}, { store: { useSchool, load, record, setActivePlan, setProgram, setDetectedProgram, addCredit, removeCredit, setPrefs, builderAdd, builderRemove, builderReset, currentBuilder, currentTerm, setTerm, useEmpty, builderSet, setReplan, clear } });
 })(globalThis);

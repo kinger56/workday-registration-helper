@@ -71,6 +71,7 @@
   //          "blocked" (a prerequisite or class standing is missing),
   //          "check" (the prerequisite needs a person to read it)
   //   reason: short text for the panel; permission: instructor permission is another way in
+  //   unlikely: a "check" the student probably doesn't meet yet (planner leaves it for later)
   function checkCourse(code, { data, taken = [], period, year, now = Date.now() } = {}) {
     if (taken.some((t) => R.sameCourse(t.course, code))) {
       const t = taken.find((x) => R.sameCourse(x.course, code));
@@ -78,8 +79,21 @@
       return { state: 'taken', reason: how[t.status] || 'Already taken' };
     }
     const c = lookup(data, code);
-    if (!c || !c.p) return { state: 'ok', reason: null };
-    if (!c.all && !c.standing) return { state: 'check', reason: `Prerequisite: ${c.p}` };
+    if (!c || !c.p) {
+      // Senior design and other 190s with nothing printed: a senior-year class.
+      const parts = R.courseParts(code);
+      const y = yearIn(period, year, now);
+      if (parts && Number(parts.number) >= 190 && Number(parts.number) <= 199 && y != null && y < 4) {
+        return { state: 'check', reason: 'Usually taken senior year', unlikely: true };
+      }
+      return { state: 'ok', reason: null };
+    }
+    if (!c.all && !c.standing) {
+      // A prerequisite that needs reading. If it names courses and the student has none
+      // of them, it's probably not for them yet (still shown, never hidden).
+      const unlikely = !!(c.m && c.m.length && !c.m.some((g) => hasFor(taken, g, period)));
+      return { state: 'check', reason: `Prerequisite: ${c.p}`, ...(unlikely ? { unlikely } : {}) };
+    }
 
     const missing = [];
     for (const group of c.all || []) {

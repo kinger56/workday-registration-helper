@@ -117,7 +117,7 @@
       seen.add(`${slot.id}|${c}`);
       const check = E.checkCourse(c, { data, taken, period: term, year, now });
       if (check.state === 'taken') return;
-      if (check.state === 'blocked') { blocked.push({ course: c, reason: check.reason }); return; }
+      if (check.state === 'blocked' || check.unlikely) { blocked.push({ course: c, reason: check.reason }); return; }
       const { options, missing } = bundleOptions(c, { known, term, data, prefs });
       if (!options.length) {
         if (missing) notOffered.push({ course: c, missing });
@@ -199,7 +199,7 @@
     for (const slot of needSlots(evaluation, [])) {
       for (const c of slot.courses) {
         const check = E.checkCourse(c, { data, taken, period: term, year, now });
-        if (check.state === 'taken' || check.state === 'blocked') continue;
+        if (check.state === 'taken' || check.state === 'blocked' || check.unlikely) continue;
         out.add(c);
         const lookup = data && data.courses ? data.courses[key(c)] : null;
         for (const co of (lookup && lookup.co) || []) out.add(key(co));

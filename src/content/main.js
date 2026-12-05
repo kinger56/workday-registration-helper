@@ -28,8 +28,9 @@
   }
 
   // Every class registered in any term (past, current or future), plus marked credit.
-  function takenCourses(state) {
-    const ids = Object.values(state.registered).flatMap((r) => r.sectionIds);
+  // skip: a term whose registration is left out (planning it from scratch).
+  function takenCourses(state, skip = null) {
+    const ids = Object.entries(state.registered).filter(([period]) => period !== skip).flatMap(([, r]) => r.sectionIds);
     const sections = ids.map((id) => state.sections[id]).filter(Boolean);
     const taken = SRH.takenFromSections(sections, state.credits);
     // Taking MATH 12 means MATH 11 is done, even if Workday doesn't list it.
@@ -55,12 +56,23 @@
     if (!term || !evaluation || !state.prefs) return null;
     const known = Object.values(state.sections);
     const reg = state.registered[term];
-    const fixed = reg ? reg.sectionIds.map((id) => state.sections[id]).filter((s) => s && s.registration === 'Registered') : [];
+    const registeredNow = reg ? reg.sectionIds.map((id) => state.sections[id]).filter((s) => s && s.registration === 'Registered') : [];
+    // From scratch: as if not registered for this quarter yet.
+    const replan = !!(state.replan && state.replan[term]);
+    if (replan) {
+      taken = takenCourses(state, term);
+      evaluation = evaluateMajor(state, taken);
+    }
+    const fixed = replan ? [] : registeredNow;
     // After the major's classes: Core-tagged classes seen for that quarter.
     const extras = [...new Map(known.filter((s) => s.period === term && s.tags && s.tags.length)
       .map((s) => [s.course, { course: s.course, label: s.tags[0].split('::').pop().trim() }])).values()];
     const plan = SRH.buildSchedules({ evaluation, taken, known, term, data: courseData, prefs: state.prefs, year: state.prefs.year, fixed, extras });
-    return { term, ...plan, toFind: SRH.coursesToFind({ evaluation, taken, term, data: courseData, year: state.prefs.year }), seenTerm: known.some((s) => s.period === term) };
+    return {
+      term, ...plan, replan, registeredNow,
+      toFind: SRH.coursesToFind({ evaluation, taken, term, data: courseData, year: state.prefs.year }),
+      seenTerm: known.some((s) => s.period === term),
+    };
   }
 
   function analyze(state, evaluation, eligible, builder) {
@@ -96,12 +108,14 @@
       }),
       onSetTerm: act((term) => SRH.store.setTerm(term)),
       onUseEmpty: act(() => SRH.store.useEmpty()),
+      onReplan: act((term, on) => SRH.store.setReplan(term, on)),
       onUseOption: act((ids) => SRH.store.builderSet(ids)),
       // Look up the classes the major needs next in the course search.
       onFindClasses: async () => {
         const state = await SRH.store.load();
         const term = SRH.store.currentTerm(state);
-        const codes = SRH.coursesToFind({ evaluation: evaluateMajor(state, takenCourses(state)), taken: takenCourses(state), term, data: courseData, year: state.prefs && state.prefs.year });
+        const taken = takenCourses(state, state.replan && state.replan[term] ? term : null);
+        const codes = SRH.coursesToFind({ evaluation: evaluateMajor(state, taken), taken, term, data: courseData, year: state.prefs && state.prefs.year });
         if (!codes.length) return;
         if (!(await panel.ask(`Look up ${codes.length} classes for ${term} in ${school.catalogReports[0] || 'the course search'}?\n\nI'll search each one and read the results. Nothing is changed in Workday.`, { yes: 'Look them up' }))) return;
         if (root.SRH_DEMO_URL) {

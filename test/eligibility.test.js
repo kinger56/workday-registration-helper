@@ -177,3 +177,24 @@ test('taking a class means its one-way prerequisites are done', () => {
   // "CSEN 12 or CSCI 61" has two ways in, so neither is assumed.
   assert.ok(!E.impliedCredits([t('CSEN 79', 'done')], scu).some((x) => x.course === 'CSEN 12' || x.course === 'CSCI 61'));
 });
+
+test('prerequisite text: typographic minus, cross-listed courses, "C- or better" is not a choice', () => {
+  assert.deepEqual(parsePrereq('A grade of C− or better in CSCI 10 or equivalent, and a grade of C− or better in MATH 53', 'CSCI').all,
+    [['CSCI 10'], ['MATH 53']]);
+  assert.deepEqual(parsePrereq('ECEN/CSEN 21 and ECEN 50 with a grade of C- or better', 'ECEN').all,
+    [['ECEN 21', 'CSEN 21'], ['ECEN 50']]);
+});
+
+test('a prerequisite to read that names none of your classes, or senior design, waits for later', () => {
+  const d = { courses: {
+    'CSEN 11': { u: 4, p: 'programming experience or a course such as CSEN 10 or CSCI 10', m: ['CSEN 10', 'CSCI 10'] },
+    'ECON 170': { u: 4, p: 'Declared economics major and ECON 113', m: ['ECON 113'] },
+  } };
+  const opts = { data: d, period: PERIOD, now: NOW };
+  assert.equal(E.checkCourse('CSEN 11', { ...opts, taken: [t('CSEN 10', 'done')] }).unlikely, undefined);
+  const econ = E.checkCourse('ECON 170', { ...opts, taken: [t('CSEN 10', 'done')] });
+  assert.equal(econ.state, 'check');
+  assert.equal(econ.unlikely, true);
+  assert.equal(E.checkCourse('ENGR 194', { ...opts, year: 'first-year' }).unlikely, true);
+  assert.equal(E.checkCourse('ENGR 194', { ...opts, year: 'junior' }).state, 'ok', 'a junior now is a senior in Fall 2030');
+});
