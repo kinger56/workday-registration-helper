@@ -55,7 +55,16 @@
     return (await chrome.storage.local.get(KEY))[KEY] || null;
   }
 
-  async function save(job) {
+  // Each start/resume gets a run id. A run that was stopped (or replaced) mustn't write
+  // its old state back over the stop, so its saves are refused and it ends.
+  class Superseded extends Error {}
+  const newRunId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  async function save(job, { force = false } = {}) {
+    if (!force) {
+      const current = await load();
+      if (!current || current.runId !== job.runId || current.state !== 'running') throw new Superseded();
+    }
     await chrome.storage.local.set({ [KEY]: job });
     onChange(job);
   }
@@ -493,8 +502,9 @@
         }
       }
     } catch (e) {
+      if (e instanceof Superseded) return; // stopped from the panel (maybe in another tab)
       const job = await load();
-      if (job) {
+      if (job && job.state === 'running') {
         job.state = 'stopped';
         job.error = e.message;
         await save(job);
@@ -512,11 +522,11 @@
   // next: more saved schedules to create afterwards, [{ createName, items }].
   async function start({ period, items, createName, target, url, level, next }) {
     const job = {
-      schedule: createName || target || scheduleName(), period, items, index: 0, results: [], state: 'running', step: null, startedAt: Date.now(),
+      schedule: createName || target || scheduleName(), period, items, index: 0, results: [], state: 'running', step: null, startedAt: Date.now(), runId: newRunId(),
       target: target || null, level: level || null, url: url || null, next: next || [],
       ...(createName ? { create: { name: createName }, created: false } : {}),
     };
-    await save(job);
+    await save(job, { force: true });
     const ready = createName ? ['catalog', 'catalogForm'] : ['planList', 'search'];
     if (url && !ready.includes(stage())) location.href = url;
     else run();
@@ -524,8 +534,8 @@
 
   // Look up classes in the course search: codes like ["CSEN 11", "CSEN 11L"].
   async function scan({ period, codes, url, level }) {
-    const job = { kind: 'scan', period, items: codes, index: 0, results: [], state: 'running', level: level || null, url: url || null, startedAt: Date.now() };
-    await save(job);
+    const job = { kind: 'scan', period, items: codes, index: 0, results: [], state: 'running', level: level || null, url: url || null, startedAt: Date.now(), runId: newRunId() };
+    await save(job, { force: true });
     if (url && !['catalog', 'catalogForm'].includes(stage())) location.href = url;
     else run();
   }
@@ -537,7 +547,9 @@
       job.state = 'running';
       job.error = null;
       job.step = null;
-      await save(job);
+      job.runId = newRunId();
+      job.waitSig = null;
+      await save(job, { force: true });
       run();
     }
   }
@@ -546,7 +558,8 @@
     const job = await load();
     if (job && job.state === 'running') {
       job.state = 'stopped';
-      await save(job);
+      job.runId = null;
+      await save(job, { force: true });
     }
   }
 
