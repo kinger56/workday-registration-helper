@@ -12,6 +12,18 @@
       max-height: calc(100vh - 96px); display: flex; flex-direction: column; background: #fff; color: #1f2328;
       border: 1px solid #d0d7de; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.18);
       font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .panel:not(.collapsed) { zoom: var(--zoom, 1); }
+    .panel.placed:not(.collapsed) { left: var(--x); top: var(--y); right: auto; max-height: none; }
+    .panel.sized:not(.collapsed) { width: var(--w); height: var(--h); max-width: none; max-height: none; }
+    .panel.placed:not(.collapsed):not(.sized) { max-height: calc(100vh / var(--zoom, 1) - var(--y) - 16px); }
+    .panel.sized .body { flex: 1; }
+    .panel:not(.collapsed) header { cursor: move; touch-action: none; }
+    .hbtn { background: rgba(255,255,255,.15); border-color: rgba(255,255,255,.35); color: #fff; font-size: 11px; padding: 0 6px; line-height: 18px; }
+    .hbtn:hover { background: rgba(255,255,255,.3); }
+    .panel.collapsed .hbtn, .panel.collapsed .grip { display: none; }
+    .grip { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none;
+      background: linear-gradient(135deg, transparent 50%, #8c959f 50%, #8c959f 60%, transparent 60%, transparent 70%, #8c959f 70%, #8c959f 80%, transparent 80%);
+      border-bottom-right-radius: 12px; }
     .panel.collapsed { width: auto; right: 0; top: var(--tab-top, 45%); border-right: 0; border-radius: 12px 0 0 12px; }
     .panel.collapsed header { cursor: grab; touch-action: none; }
     .panel.collapsed .body { display: none; }
@@ -686,17 +698,19 @@
     function draw() {
       const box = area.getBoundingClientRect();
       if (!box.width) return;
-      svg.setAttribute('width', box.width);
-      svg.setAttribute('height', box.height);
+      const f = box.width / area.offsetWidth || 1; // the panel's zoom
+      const rect = (el) => { const r = el.getBoundingClientRect(); return { left: (r.left - box.left) / f, right: (r.right - box.left) / f, top: (r.top - box.top) / f, bottom: (r.bottom - box.top) / f, width: r.width / f, height: r.height / f }; };
+      svg.setAttribute('width', area.offsetWidth);
+      svg.setAttribute('height', area.offsetHeight);
       svg.replaceChildren();
       paths.length = 0;
       for (const e of rm.edges) {
-        const a = els.get(e.from).getBoundingClientRect();
-        const b = els.get(e.to).getBoundingClientRect();
+        const a = rect(els.get(e.from));
+        const b = rect(els.get(e.to));
         const side = Math.abs(a.top - b.top) < a.height && b.left > a.right; // same row: left to right
         const [x1, y1, x2, y2] = side
-          ? [a.right - box.left, a.top + a.height / 2 - box.top, b.left - box.left, b.top + b.height / 2 - box.top]
-          : [a.left + a.width / 2 - box.left, a.bottom - box.top, b.left + b.width / 2 - box.left, b.top - box.top];
+          ? [a.right, a.top + a.height / 2, b.left, b.top + b.height / 2]
+          : [a.left + a.width / 2, a.bottom, b.left + b.width / 2, b.top];
         const d = side
           ? `M${x1},${y1} C${x1 + 12},${y1} ${x2 - 12},${y2} ${x2},${y2}`
           : `M${x1},${y1} C${x1},${y1 + 18} ${x2},${y2 - 18} ${x2},${y2}`;
@@ -917,35 +931,105 @@
     const panel = h('div', { class: 'panel collapsed' });
     const badge = h('span', { class: 'badge', hidden: '' });
     const body = h('div', { class: 'body' });
-    const header = h('header', { title: 'Click to open or close. Drag the closed tab up or down to move it.' },
-      h('strong', null, 'Registration Helper'), badge);
-    panel.append(header, body);
+    // Size buttons: smaller / bigger text and boxes, and back to the default size and place.
+    const stop = (e) => e.stopPropagation();
+    const sizeButton = (label, title, onclick) => h('button', { class: 'hbtn', title, onpointerdown: stop, onpointerup: stop, onclick }, label);
+    const header = h('header', { title: 'Click to open or close. Drag to move it.' },
+      h('strong', null, 'Registration Helper'),
+      sizeButton('A−', 'Smaller', () => setZoom(ui.zoom - 0.1)),
+      sizeButton('A+', 'Bigger', () => setZoom(ui.zoom + 0.1)),
+      sizeButton('↺', 'Back to the normal size and place', () => { ui = { top: ui.top, zoom: 1 }; apply(); saveUi(); }),
+      badge);
+    const grip = h('div', { class: 'grip', title: 'Drag to resize' });
+    panel.append(header, body, grip);
     shadow.append(panel);
     document.documentElement.append(host);
 
-    // Click toggles the panel. When closed, dragging moves the tab up or down the
-    // right edge (in case it covers something), and the spot is remembered.
+    // Where the panel is and how big, remembered across pages:
+    //   top: the closed tab's spot on the right edge
+    //   x, y: the open panel's top-left corner on screen (none = top right)
+    //   w, h: its size (none = default), zoom: how big text and boxes are.
     const UI_KEY = 'srh:ui';
-    const placeTab = (top) => panel.style.setProperty('--tab-top', `${top}px`);
-    chrome.storage.local.get(UI_KEY).then((d) => d[UI_KEY] && placeTab(d[UI_KEY].top));
+    let ui = { zoom: 1 };
+    const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+    function apply() {
+      const z = ui.zoom || 1;
+      panel.style.setProperty('--zoom', z);
+      if (ui.top != null) panel.style.setProperty('--tab-top', `${ui.top}px`);
+      panel.classList.toggle('placed', ui.x != null);
+      panel.classList.toggle('sized', ui.w != null);
+      if (ui.x != null) {
+        // Keep the header on screen so it can always be dragged back.
+        const width = panel.classList.contains('collapsed') ? 0 : (ui.w || 380) * z;
+        ui.x = clamp(ui.x, 0, window.innerWidth - Math.min(width, 120));
+        ui.y = clamp(ui.y, 0, window.innerHeight - 40);
+        // With CSS zoom, left/top are in zoomed pixels.
+        panel.style.setProperty('--x', `${ui.x / z}px`);
+        panel.style.setProperty('--y', `${ui.y / z}px`);
+      }
+      if (ui.w != null) {
+        panel.style.setProperty('--w', `${ui.w}px`);
+        panel.style.setProperty('--h', `${ui.h}px`);
+      }
+    }
+    const saveUi = () => chrome.storage.local.set({ [UI_KEY]: ui });
+    function setZoom(z) {
+      ui.zoom = Math.round(clamp(z, 0.7, 1.6) * 10) / 10;
+      apply();
+      saveUi();
+    }
+    chrome.storage.local.get(UI_KEY).then((d) => { if (d[UI_KEY]) { ui = { zoom: 1, ...d[UI_KEY] }; apply(); } });
+    window.addEventListener('resize', () => apply());
+
+    // Click toggles the panel. Dragging the header moves it: the open panel anywhere,
+    // the closed tab up or down the right edge (in case it covers something).
     let drag = null;
     header.addEventListener('pointerdown', (e) => {
-      drag = { y: e.clientY, top: panel.getBoundingClientRect().top, moved: false };
+      const r = panel.getBoundingClientRect();
+      drag = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false };
       header.setPointerCapture(e.pointerId);
     });
     header.addEventListener('pointermove', (e) => {
-      if (!drag || !panel.classList.contains('collapsed')) return;
+      if (!drag) return;
+      const dx = e.clientX - drag.x;
       const dy = e.clientY - drag.y;
-      if (Math.abs(dy) > 4) drag.moved = true;
-      if (drag.moved) placeTab(Math.min(Math.max(8, drag.top + dy), window.innerHeight - 48));
+      if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+      if (!drag.moved) return;
+      if (panel.classList.contains('collapsed')) {
+        ui.top = clamp(drag.top + dy, 8, window.innerHeight - 48);
+      } else {
+        ui.x = drag.left + dx;
+        ui.y = drag.top + dy;
+      }
+      apply();
     });
     header.addEventListener('pointerup', () => {
       if (!drag) return;
       const { moved } = drag;
       drag = null;
-      if (moved) chrome.storage.local.set({ [UI_KEY]: { top: parseInt(panel.style.getPropertyValue('--tab-top'), 10) } });
-      else panel.classList.toggle('collapsed');
+      if (moved) saveUi();
+      else { panel.classList.toggle('collapsed'); apply(); }
     });
+
+    // The corner grip resizes the open panel.
+    let sizing = null;
+    grip.addEventListener('pointerdown', (e) => {
+      const r = panel.getBoundingClientRect();
+      sizing = { x: e.clientX, y: e.clientY, w: r.width, h: r.height, left: r.left, top: r.top };
+      grip.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    grip.addEventListener('pointermove', (e) => {
+      if (!sizing) return;
+      const z = ui.zoom || 1;
+      // Pin the top-left corner where it is now, then grow or shrink from the bottom right.
+      ui.x = sizing.left;
+      ui.y = sizing.top;
+      ui.w = clamp(sizing.w + e.clientX - sizing.x, 300 * z, window.innerWidth - sizing.left - 8) / z;
+      ui.h = clamp(sizing.h + e.clientY - sizing.y, 200 * z, window.innerHeight - sizing.top - 8) / z;
+      apply();
+    });
+    grip.addEventListener('pointerup', () => { if (sizing) { sizing = null; saveUi(); } });
 
     let last = null; // the last render's arguments, to redraw when a tab or step changes
     const go = (change) => { change(); if (last) render(last); };
