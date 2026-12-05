@@ -10,7 +10,7 @@
   // Units and prerequisites from the school's catalog (src/data/), if we have them.
   const courseData = (SRH.courseData || {})[school.tenant] || null;
   SRH.store.useSchool(school.tenant);
-  SRH.saver.useSchool(school.tenant);
+  SRH.saver.useSchool(school.tenant, school.links);
   SRH.saver.setOnChange(() => schedule());
   // Looking up classes: keep each search's results as soon as they're on screen.
   SRH.saver.setOnScanPage(async () => {

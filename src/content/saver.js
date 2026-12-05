@@ -47,8 +47,10 @@
     return null;
   }
 
-  function useSchool(tenant) {
+  let defaultListUrl = null; // View My Saved Schedules, for jobs saved before listUrl existed
+  function useSchool(tenant, links = {}) {
     KEY = `srh:job:${tenant}`;
+    if (links.savedSchedules) defaultListUrl = location.origin + links.savedSchedules;
   }
 
   async function load() {
@@ -386,6 +388,7 @@
           continue;
         }
 
+        if (!job.listUrl && defaultListUrl) job.listUrl = defaultListUrl;
         const item = job.items[job.index];
         if (!item) {
           // Next saved schedule in the queue, if any.
