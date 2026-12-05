@@ -725,9 +725,9 @@
   // Workday pages that are part of saving (the course search alone isn't: you may be browsing).
   const SAVING_STAGES = ['search', 'choose', 'saved', 'form', 'create', 'section'];
 
-  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onUseOption, onFindClasses, onSaveOptions, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
+  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onReplan, onUseOption, onFindClasses, onSaveOptions, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
     if (school && school.catalogReports.length) catalogName = school.catalogReports[0];
-    actions = { onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onUseOption, onFindClasses, onSaveOptions };
+    actions = { onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onReplan, onUseOption, onFindClasses, onSaveOptions };
     const host = document.createElement('srh-panel');
     const shadow = host.attachShadow({ mode: 'open' });
     shadow.append(h('style', null, CSS));
