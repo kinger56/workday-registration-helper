@@ -217,9 +217,16 @@
     // Earliest in the sample 4-year plan first (CSEN 11 before ECEN 21); without a plan,
     // or for a class the plan doesn't list, the order the major lists its requirements.
     const pairs = [];
+    const yr = E.yearIn(term, year, now);
+    const young = yr != null && yr <= 2;
     for (const slot of needSlots(evaluation, [])) {
       slot.courses.forEach((c, i) => {
-        const at = planOrder && planOrder.has(c) ? planOrder.get(c) : 100 + slot.order;
+        // Not in a plan: lower-division (under 100) first, then upper, then 190s (senior).
+        const n = R.courseParts(c) ? Number(R.courseParts(c).number) : 0;
+        const level = n >= 190 ? 2 : n >= 100 ? 1 : 0;
+        // Without a plan, upper-division classes aren't suggested to first- and second-years.
+        if (!planOrder && level > 0 && young) return;
+        const at = planOrder && planOrder.has(c) ? planOrder.get(c) : 100 + level * 100 + slot.order;
         pairs.push({ slot, c, at, tie: slot.order + i / 1000 });
       });
     }
@@ -247,6 +254,8 @@
       out.push({ course: c, label: slot.label, units: u });
       units += u;
     }
+    // A major whose listed classes are all upper-division: suggest them anyway.
+    if (!out.length && young && !planOrder) return suggestCourses({ evaluation, taken, term, data, year: null, goal, skip, planOrder, now });
     return out;
   }
 

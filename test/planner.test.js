@@ -131,3 +131,14 @@ test('a class list of my own: only those classes, and the ones that did not fit 
   assert.ok(schedules[0].units > 12);
   assert.ok(blocked.some((b) => b.course === 'CSEN 12'), 'prerequisite still checked');
 });
+
+test('without a 4-year plan, first-years get lower-division classes first', () => {
+  const arts = require('../src/requirements/scu-arts-sciences-2026-27.js');
+  const bio = arts.find((p) => p.id.startsWith('scu-biology-bs'));
+  const s = P.suggestCourses({ evaluation: R.evaluateProgram(bio, []), taken: [], term: TERM, data, year: 'first-year', goal: 16, now: NOW });
+  assert.ok(s.length > 0);
+  assert.ok(s.every((x) => Number(R.courseParts(x.course).number) < 100), s.map((x) => x.course).join());
+  // A major that lists only upper-division classes still gets suggestions.
+  const hist = arts.find((p) => p.id.startsWith('scu-history-ba'));
+  assert.ok(P.suggestCourses({ evaluation: R.evaluateProgram(hist, []), taken: [], term: TERM, data, year: 'first-year', goal: 16, now: NOW }).length > 0);
+});

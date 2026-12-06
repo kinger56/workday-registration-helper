@@ -115,7 +115,10 @@
     const fixedUnits = [...fixedCourses].reduce((n, c) => n + (SRH.catalogUnits(courseData, c) || 0), 0);
     const added = wish.add.filter((c) => !fixedCourses.has(c));
     const addedUnits = added.reduce((n, c) => n + unitsOf(c), 0);
-    const notOffered = (c) => looked.has(c) && !offered.has(c);
+    // A quarter Workday hasn't posted yet has no sections at all: then "not found" means
+    // "not posted", not "not offered", and nothing is swapped out.
+    const posted = offered.size > 0;
+    const notOffered = (c) => posted && looked.has(c) && !offered.has(c);
     const suggested = SRH.suggestCourses({
       evaluation, taken, term, data: courseData, year, planOrder,
       goal: (state.prefs.units || 16) - fixedUnits - addedUnits,
@@ -125,7 +128,7 @@
     const entry = (course, source, label) => {
       const check = SRH.checkCourse(course, { data: courseData, taken, period: term, year });
       const status = check.state === 'blocked' ? 'blocked'
-        : offered.has(course) ? 'ok' : looked.has(course) ? 'not-offered' : 'not-looked-up';
+        : offered.has(course) ? 'ok' : looked.has(course) ? (posted ? 'not-offered' : 'not-posted') : 'not-looked-up';
       return { course, title: info(course).t || '', label, units: unitsOf(course), source, status, reason: check.state === 'taken' ? check.reason : check.reason };
     };
     const list = [
@@ -134,7 +137,7 @@
     ];
     // Labs and other corequisites are looked up and scheduled with their class.
     const withLabs = [...new Set(list.flatMap((x) => [x.course, ...(info(x.course).co || []).map(keyOf)]))];
-    return { list, withLabs, looked, ready: !!wish.ready, units: list.reduce((n, x) => n + x.units, 0) + fixedUnits, fixedUnits, removed: wish.remove };
+    return { list, withLabs, looked, posted, ready: !!wish.ready, units: list.reduce((n, x) => n + x.units, 0) + fixedUnits, fixedUnits, removed: wish.remove };
   }
 
   function analyze(state, evaluation, eligible, builder) {

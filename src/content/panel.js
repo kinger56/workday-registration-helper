@@ -1149,10 +1149,18 @@
       if (!opt) return wrap;
       const cl = opt.classes;
 
+      // Already registered for this quarter: plan around it, or from scratch to compare.
       if (opt.registeredNow.length && !opt.replan) {
         const courses = [...new Set(opt.registeredNow.map((x) => x.course))];
-        wrap.append(h('p', { class: 'meta' }, `Registered: ${courses.join(', ')}`));
+        wrap.append(h('p', { class: 'meta' }, `Registered: ${courses.join(', ')} \u00b7 `,
+          h('a', { href: '#', title: 'Suggest classes as if you hadn\u2019t registered, to compare', onclick: (e) => { e.preventDefault(); actions.onReplan(term, true); } }, 'plan from scratch')));
+      } else if (opt.replan) {
+        wrap.append(h('p', { class: 'meta' }, 'Planning from scratch \u00b7 ',
+          h('a', { href: '#', onclick: (e) => { e.preventDefault(); actions.onReplan(term, false); } }, 'use my registration')));
       }
+      // Searched, but Workday has no sections for the quarter at all.
+      const notPosted = cl.list.some((c) => c.status === 'not-posted');
+      if (notPosted) wrap.append(h('p', { class: 'small issue' }, `${short} classes aren\u2019t posted in Workday yet. Try again closer to registration.`));
 
       const list = h('div', { class: 'wish' });
       for (const c of cl.list) {
@@ -1215,7 +1223,7 @@
       const usable = cl.list.filter((c) => c.status === 'ok').length;
       const next = h('div', { class: 'go' }, h('button', {
         class: 'primary big',
-        disabled: !unsearched && !usable,
+        disabled: (!unsearched && !usable) || (notPosted && !unsearched),
         onclick: async () => { step = 'options'; await actions.onWishReady(term, true); if (unsearched) actions.onFindClasses(); },
       }, 'Make my options \u2192'));
       wrap.append(next);
