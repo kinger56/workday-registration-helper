@@ -237,6 +237,7 @@
       onSelectProgram: act((id) => SRH.store.setProgram(id)),
       onAddCredit: act((code) => SRH.store.addCredit(code)),
       onRemoveCredit: act((code) => SRH.store.removeCredit(code)),
+      onToggleMapDone: act((key) => SRH.store.toggleMapDone(key)),
       onClear: async () => {
         if (!(await panel.ask('Clear everything Registration Helper has saved for this school?', { yes: 'Clear it' }))) return;
         await SRH.store.clear();
@@ -272,7 +273,7 @@
     const options = planOptions(state, evaluation, taken);
     const program = currentProgram(state);
     const roadmap = program && evaluation
-      ? SRH.buildRoadmap({ program, plan: (SRH.fourYearPlans || {})[program.id] || null, taken, evaluation, data: courseData })
+      ? SRH.buildRoadmap({ program, plan: (SRH.fourYearPlans || {})[program.id] || null, taken, evaluation, data: courseData, marked: state.mapDone || [] })
       : null;
     const p = ensurePanel();
     p.setVisible(true);

@@ -17,7 +17,11 @@
       if (!codes.some((c) => R.sameCourse(c, t.course))) continue;
       if (!best || (RANK[t.status] || 0) > (RANK[best.status] || 0)) best = t;
     }
-    return best ? { status: STATUS[best.status] || 'done', as: best.course } : { status: 'needed', as: null };
+    if (!best) return { status: 'needed', as: null, from: null };
+    // from: where the status comes from. 'marked' = the student said so in the panel,
+    // 'implied' = a later class needs it, 'workday' = View My Courses.
+    const from = best.implied ? 'implied' : best.status === 'credit' ? 'marked' : 'workday';
+    return { status: STATUS[best.status] || 'done', as: best.course, from };
   }
 
   // The courses a requirement lists, as { course, alts } (first choice, then the others).
@@ -79,14 +83,20 @@
     return out;
   }
 
+  // A spot that isn't a course ("Core: CTW 1") is remembered by where it sits in the plan.
+  function slotKey(e, i) {
+    return e.course ? null : `${e.y}|${e.q || ''}|${e.slot}|${i}`;
+  }
+
   // Returns { estimated, plan, nodes: [{ id, course, alts, slot, y, q, status, as, order }],
   //   edges: [{ from, to }] (node ids), counts }.
-  function buildRoadmap({ program, plan = null, taken = [], evaluation = null, data = null }) {
+  // marked: keys of Core and elective spots the student marked as done on the map.
+  function buildRoadmap({ program, plan = null, taken = [], evaluation = null, data = null, marked = [] }) {
     const entries = plan ? plan.terms.map((t) => ({ ...t })) : layoutFromPrerequisites(program, data);
     const reqs = new Map(((evaluation && evaluation.requirements) || []).map((r) => [r.id, r]));
     const slotUse = new Map(); // how many of a requirement's slots are filled so far
     const nodes = entries.map((e, i) => {
-      const node = { id: i, course: e.course || null, alts: e.alts || [], slot: e.slot || null, y: e.y, q: e.q, order: !!e.order, req: e.req || null };
+      const node = { id: i, key: slotKey(e, i), course: e.course || null, alts: e.alts || [], slot: e.slot || null, y: e.y, q: e.q, order: !!e.order, req: e.req || null, from: null };
       if (node.course) {
         Object.assign(node, statusOf([node.course, ...node.alts], taken));
         // "AMTH 106 or an approved substitute": the requirement knows what filled it.
@@ -102,6 +112,7 @@
         } else {
           node.status = 'slot';
         }
+        if (node.status !== 'done' && marked.includes(node.key)) Object.assign(node, { status: 'done', from: 'marked' });
       }
       return node;
     });

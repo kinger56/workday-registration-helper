@@ -46,3 +46,24 @@ test('a major without a sample plan is laid out by prerequisites', () => {
     assert.ok(a.y * 3 + ['Fall', 'Winter', 'Spring'].indexOf(a.q) < b.y * 3 + ['Fall', 'Winter', 'Spring'].indexOf(b.q) || (a.y === 4 && b.y === 4), `${a.course} before ${b.course}`);
   }
 });
+
+test('map statuses say where they come from, and marked Core spots count as done', () => {
+  const mine = [
+    { course: 'MATH 12', status: 'in-progress' },
+    { course: 'CHEM 11', status: 'credit' },
+    { course: 'MATH 11', status: 'credit', implied: true },
+  ];
+  const evaluation = R.evaluateProgram(CSE, mine);
+  const first = buildRoadmap({ program: CSE, plan: plans[CSE.id], taken: mine, evaluation, data });
+  const ctw = first.nodes.find((n) => n.slot === 'Core: CTW 1');
+  assert.equal(ctw.status, 'slot');
+  const rm = buildRoadmap({ program: CSE, plan: plans[CSE.id], taken: mine, evaluation, data, marked: [ctw.key] });
+  const node = (c) => rm.nodes.find((n) => n.course === c);
+  assert.equal(node('MATH 12').from, 'workday');
+  assert.equal(node('CHEM 11').from, 'marked');
+  assert.equal(node('MATH 11').from, 'implied');
+  assert.equal(node('PHYS 31').from, null);
+  const marked = rm.nodes.find((n) => n.key === ctw.key);
+  assert.deepEqual([marked.status, marked.from], ['done', 'marked']);
+  assert.equal(rm.counts.done, first.counts.done + 1);
+});

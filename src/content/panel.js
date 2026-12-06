@@ -92,6 +92,11 @@
     .map.focus:not(.big) .arrows path:not(.hi) { opacity: 0; }
     .map.focus .arrows path.hi { opacity: 1; stroke-width: 1.6; }
     .node.pinned { box-shadow: 0 0 0 2px #0969da; }
+    .pop { position: absolute; z-index: 3; width: 220px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px 10px;
+      box-shadow: 0 4px 14px rgba(0,0,0,.15); font-size: 12px; opacity: 1 !important; }
+    .pop-x { position: absolute; right: 4px; top: 2px; border: 0; background: none; font-size: 15px; padding: 0 4px; }
+    .pop-line { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    .pop-line button { font-size: 11px; padding: 2px 6px; }
     .map.focus .node { opacity: .35; }
     .map.focus .node.near { opacity: 1; }
     .year { font-size: 11px; font-weight: 700; color: #1f2328; margin: 10px 0 2px; border-bottom: 1px solid #eaeef2; }
@@ -106,6 +111,7 @@
     .n-done { background: #dafbe1; border-color: #1a7f37; color: #116329; }
     .n-in-progress { background: #f0fff4; border-color: #1a7f37; border-style: dashed; color: #116329; }
     .n-needed { background: #ffebe9; border-color: #cf222e; color: #a40e26; }
+    .n-spot { font-family: inherit; font-weight: 400; }
     .n-slot { background: #f6f8fa; border-color: #d0d7de; color: #57606a; font-family: inherit; font-weight: 400; }
     .overlay { position: fixed; inset: 0; background: rgba(31,35,40,.45); z-index: 2147483647; display: flex; align-items: center; justify-content: center; }
     .sheet { position: relative; background: #fff; border-radius: 12px; padding: 16px 20px; width: min(960px, 94vw); max-height: 90vh; overflow: auto;
@@ -569,7 +575,7 @@
 
   // "Your major": progress through the major's requirements, from View My Courses
   // plus any AP/transfer credit the student marks.
-  function majorBlock({ state, evaluation, programs, roadmap, takenFrom, onSelectProgram, onAddCredit, onRemoveCredit }) {
+  function majorBlock({ state, evaluation, programs, roadmap, takenFrom, onSelectProgram, onAddCredit, onRemoveCredit, onToggleMapDone }) {
     const top = h('div', { class: 'major' });
     const c = evaluation && evaluation.counts;
     top.append(h('h2', null, 'Your major'));
@@ -596,15 +602,19 @@
     // Where "taken" comes from, in plain words.
     top.append(h('p', { class: 'note small' },
       takenFrom
-        ? `Your classes come from Workday\u2019s View My Courses (read ${ago(takenFrom)}), plus AP or transfer credit you mark below. `
-        : 'I don\u2019t know your classes yet: open ', takenFrom ? '' : h('a', { href: savedSchedulesLink().replace('View%20My%20Saved%20Schedules', 'View%20My%20Courses') }, 'View My Courses'),
+        ? `Your classes come from Workday\u2019s View My Courses (read ${ago(takenFrom)}), plus classes you mark as taken (click one on the map). `
+        : 'I don\u2019t know your classes yet. Click a class on the map to mark it taken, or open ', takenFrom ? '' : h('a', { href: savedSchedulesLink().replace('View%20My%20Saved%20Schedules', 'View%20My%20Courses') }, 'View My Courses'),
       takenFrom ? 'Open it again after grades post to update. ' : ' once and I\u2019ll read them. ',
       'Requirements from the ', h('a', { href: prog.source, target: '_blank', rel: 'noopener' }, `${prog.catalogYear} Bulletin`),
       '. Not official: your Academic Progress page and advisor have the final say.'));
     if (!prog.checked) {
       top.append(h('p', { class: 'note warn' }, 'Not yet checked by a student in this major. Compare it with the Bulletin before relying on it.'));
     }
-    if (roadmap) top.append(roadmapView(roadmap));
+    if (roadmap) {
+      const edit = { credits: state.credits, onAddCredit, onRemoveCredit, onToggleMapDone };
+      top.append(roadmapView(roadmap, { edit }));
+      if (bigMap) openBigMap(roadmap, edit); // keep the full-size map open, with the change
+    }
 
     const wrap = h('details', { class: 'major' });
     wrap.open = majorOpen;
@@ -642,17 +652,53 @@
 
   // ---- The major map: classes by year and quarter, arrows from prerequisites ----
   const MAP_STATUS = {
-    done: 'Done', 'in-progress': 'Taking now', registered: 'Registered', needed: 'Still needed', slot: 'Core or elective (not tracked)',
+    done: 'Done', 'in-progress': 'Taking now', registered: 'Registered', needed: 'Still needed', slot: 'Core or elective: click to mark it done',
   };
   const YEAR_NAMES = ['First year', 'Second year', 'Third year', 'Fourth year'];
 
-  function roadmapView(rm, { big = false } = {}) {
+  // What a class's status is based on, for the click menu.
+  const FROM = {
+    workday: 'From Workday\u2019s View My Courses.',
+    implied: 'Counted as done because you\u2019re taking a class that needs it.',
+    marked: 'You marked this as taken.',
+  };
+
+  // The menu that opens when a class on the map is clicked: mark it taken, or undo that.
+  function mapMenu(n, edit, close) {
+    const label = n.course || n.slot;
+    const menu = h('div', { class: 'pop', onclick: (e) => e.stopPropagation() },
+      h('button', { class: 'pop-x', title: 'Close', onclick: close }, '\u00d7'),
+      h('strong', null, label), h('span', { class: 'meta' }, ` ${MAP_STATUS[n.status]}${n.as && n.as !== n.course ? ` (${n.as})` : ''}`));
+    if (!edit) return menu;
+    const line = (...kids) => menu.append(h('div', { class: 'pop-line' }, ...kids));
+    if (n.course) {
+      const codes = [n.course, ...n.alts];
+      if (n.from === 'marked') {
+        line(FROM.marked, ' ', h('button', { onclick: () => edit.onRemoveCredit(n.as) }, 'Undo: not taken'));
+      } else if (n.from) {
+        line(FROM[n.from]);
+      } else {
+        line(h('span', { class: 'meta' }, 'Took it already (AP, transfer, or before you started)?'));
+        line(codes.map((c) => h('button', { class: c === n.course ? 'primary' : '', onclick: () => edit.onAddCredit(c) }, `I took ${c}`)));
+      }
+    } else if (n.from === 'marked') {
+      line(FROM.marked, ' ', h('button', { onclick: () => edit.onToggleMapDone(n.key) }, 'Undo: not done'));
+    } else if (n.from) {
+      line(`Filled by ${n.as}. `, FROM[n.from]);
+    } else {
+      line(h('button', { class: 'primary', onclick: () => edit.onToggleMapDone(n.key) }, 'Mark done'));
+      line(h('span', { class: 'meta' }, 'Only changes this map, not your requirement list.'));
+    }
+    return menu;
+  }
+
+  function roadmapView(rm, { big = false, edit = null } = {}) {
     const wrap = h('div', { class: `map${big ? ' big' : ''}` });
     const k = rm.counts;
     wrap.append(h('div', { class: 'map-head' },
       h('strong', null, rm.estimated ? 'Your classes in order' : 'Your 4-year plan'),
       h('span', { class: 'meta' }, ` ${k.done} done · ${k['in-progress'] + k.registered} taking or registered · ${k.needed} still needed`),
-      big ? '' : h('button', { class: 'map-open', title: 'Open the plan full size', onclick: () => openBigMap(rm) }, 'Full size')));
+      big ? '' : h('button', { class: 'map-open', title: 'Open the plan full size', onclick: () => openBigMap(rm, edit) }, 'Full size')));
     wrap.append(h('div', { class: 'legend' }, ['done', 'in-progress', 'needed', 'slot'].map((st) =>
       h('span', null, h('i', { class: `n-${st}` }), st === 'in-progress' ? 'Taking now or registered' : MAP_STATUS[st]))));
 
@@ -661,25 +707,42 @@
     svg.setAttribute('class', 'arrows');
     area.append(svg);
     const els = new Map();
-    let pinned = big ? null : mapPinned; // survives Workday's redraws
+    let pinned = big ? bigPinned : mapPinned; // survives Workday's redraws
+    let menu = null;
+    const showMenu = () => {
+      if (menu) menu.remove();
+      menu = null;
+      if (pinned == null || !els.has(pinned)) return;
+      const el = els.get(pinned);
+      menu = mapMenu(rm.nodes[pinned], edit, () => pin(null));
+      // Under the class, kept inside the map.
+      const box = area.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      const f = box.width / area.offsetWidth || 1; // the panel's zoom
+      menu.style.top = `${(r.bottom - box.top) / f + 4}px`;
+      menu.style.left = `${Math.max(0, Math.min((r.left - box.left) / f, area.offsetWidth - 230))}px`;
+      area.append(menu);
+    };
+    const pin = (id) => {
+      if (pinned != null && els.has(pinned)) els.get(pinned).classList.remove('pinned');
+      pinned = id;
+      if (big) bigPinned = pinned; else mapPinned = pinned;
+      if (pinned != null) els.get(pinned).classList.add('pinned');
+      highlight(pinned);
+      showMenu();
+    };
     const nodeEl = (n) => {
       const label = n.course || n.slot;
       const sub = n.as && n.course && n.as !== n.course ? `as ${n.as}` : n.as && !n.course ? n.as : '';
       const el = h('div', {
-        class: `node n-${n.status === 'registered' ? 'in-progress' : n.status}`,
+        class: `node n-${n.status === 'registered' ? 'in-progress' : n.status}${n.course ? '' : ' n-spot'}`,
         title: [label + (n.alts.length ? ` (or ${n.alts.join(', ')})` : ''), MAP_STATUS[n.status] + (n.as ? `: ${n.as}` : ''), n.order ? 'The plan lets you take this in any order with the others marked "any order" that year.' : ''].filter(Boolean).join('\n'),
       }, label, sub ? h('small', null, sub) : '');
       els.set(n.id, el);
       el.addEventListener('mouseenter', () => highlight(pinned != null ? pinned : n.id));
       el.addEventListener('mouseleave', () => highlight(pinned));
-      // Click (or tap) keeps a class's arrows showing until it's clicked again.
-      el.addEventListener('click', () => {
-        if (pinned != null) els.get(pinned).classList.remove('pinned');
-        pinned = pinned === n.id ? null : n.id;
-        if (!big) mapPinned = pinned;
-        if (pinned != null) el.classList.add('pinned');
-        highlight(pinned);
-      });
+      // Click (or tap) keeps a class's arrows showing and opens its menu, until clicked again.
+      el.addEventListener('click', () => pin(pinned === n.id ? null : n.id));
       return el;
     };
     for (let y = 1; y <= 4; y += 1) {
@@ -699,7 +762,7 @@
       wrap.append(h('p', { class: 'note small' }, 'No sample plan from your department is added yet, so classes are placed by their prerequisites: each one comes after the classes it needs.'));
     } else {
       wrap.append(h('p', { class: 'note small' }, 'Layout from your department’s ', h('a', { href: rm.plan.source, target: '_blank', rel: 'noopener' }, 'sample 4-year plan'),
-        ` (updated ${rm.plan.updated}). Arrows go from a prerequisite to the class it unlocks; point at a class to see its own. It’s a suggestion: you can be ahead or behind it.`));
+        ` (updated ${rm.plan.updated}). Click a class to mark it taken and see its arrows (from each prerequisite to the class it unlocks). It’s a suggestion: you can be ahead or behind it.`));
     }
 
     // Draw the arrows once the boxes have a size, and again if the panel changes size.
@@ -733,7 +796,7 @@
       const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
       defs.innerHTML = '<marker id="srh-arrow" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#8c959f"/></marker>';
       svg.prepend(defs);
-      if (pinned != null && els.has(pinned)) { els.get(pinned).classList.add('pinned'); highlight(pinned); }
+      if (pinned != null && els.has(pinned)) { els.get(pinned).classList.add('pinned'); highlight(pinned); if (!menu) showMenu(); }
     }
     function highlight(id) {
       wrap.classList.toggle('focus', id != null);
@@ -751,12 +814,19 @@
 
   let shadowRoot = null; // where the full-size map opens
   let mapPinned = null; // the class clicked on the panel's map
-  function openBigMap(rm) {
+  let bigPinned = null; // and on the full-size map
+  let bigMap = null; // the full-size map's overlay while it's open
+  function openBigMap(rm, edit) {
     if (!shadowRoot) return;
-    const close = () => overlay.remove();
+    // Already open (the panel redrew after a change): swap in the new map, same scroll.
+    const scroll = bigMap ? bigMap.querySelector('.sheet').scrollTop : 0;
+    if (bigMap) bigMap.remove();
+    const close = () => { overlay.remove(); bigMap = null; bigPinned = null; };
     const overlay = h('div', { class: 'overlay', onclick: (e) => { if (e.target === overlay) close(); } },
-      h('div', { class: 'sheet' }, h('button', { class: 'close', onclick: close, title: 'Close' }, '×'), roadmapView(rm, { big: true })));
+      h('div', { class: 'sheet' }, h('button', { class: 'close', onclick: close, title: 'Close' }, '×'), roadmapView(rm, { big: true, edit })));
     shadowRoot.append(overlay);
+    overlay.querySelector('.sheet').scrollTop = scroll;
+    bigMap = overlay;
   }
 
   // On a course search page: which classes shown count toward something still needed.
@@ -930,7 +1000,7 @@
   // Workday pages that are part of saving (the course search alone isn't: you may be browsing).
   const SAVING_STAGES = ['search', 'choose', 'saved', 'form', 'create', 'section'];
 
-  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onReplan, onUseOption, onFindClasses, onSaveOptions, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onClear }) {
+  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onReplan, onUseOption, onFindClasses, onSaveOptions, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onToggleMapDone, onClear }) {
     if (school && school.catalogReports.length) catalogName = school.catalogReports[0];
     actions = { onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onReplan, onUseOption, onFindClasses, onSaveOptions };
     const host = document.createElement('srh-panel');
@@ -1126,7 +1196,7 @@
       }
 
       if (tab === 'major') {
-        body.append(majorBlock({ state, evaluation, programs, roadmap, takenFrom, onSelectProgram, onAddCredit, onRemoveCredit }));
+        body.append(majorBlock({ state, evaluation, programs, roadmap, takenFrom, onSelectProgram, onAddCredit, onRemoveCredit, onToggleMapDone }));
         if (needed) body.append(needed);
         else if (page.kind !== 'catalog') body.append(h('p', { class: 'note small' }, `Open ${catalogName} to see which classes there count toward your major.`));
       } else if (tab === 'settings') {
