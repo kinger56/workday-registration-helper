@@ -15,7 +15,7 @@ const PORT = Number(process.argv[2]) || 8766;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.md': 'text/plain' };
 
 const SHIM = `(function(){if(window.chrome&&window.chrome.storage&&window.chrome.storage.local&&window.chrome.storage.local.__srhDev)return;
-  const P='srhDev:';window.chrome=window.chrome||{};
+  const P='srhDev:';window.chrome=window.chrome||{};window.chrome.runtime={id:'demo'};
   window.chrome.storage={local:{__srhDev:true,
     async get(k){const v=localStorage.getItem(P+k);return v?{[k]:JSON.parse(v)}:{};},
     async set(o){for(const[k,v]of Object.entries(o))localStorage.setItem(P+k,JSON.stringify(v));},

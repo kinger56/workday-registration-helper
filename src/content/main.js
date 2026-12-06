@@ -162,7 +162,7 @@
     const act = (fn) => async (...args) => {
       await fn(...args);
       clearTimeout(timer);
-      await refresh().catch((e) => console.warn('[Registration Helper]', e));
+      await refresh().catch(report);
     };
     panel = SRH.panel.create({
       school,
@@ -321,7 +321,7 @@
       return;
     }
     // Creating a saved schedule passes through the course search and a section's page too.
-    if (job && job.state === 'running') SRH.saver.run();
+    if (job && job.state === 'running') SRH.saver.run().catch(report);
     let state = page.sections.length ? await SRH.store.record(page) : await SRH.store.load();
     // Remember which classes a lookup has searched so far (a later job replaces this one).
     if (job && job.kind === 'scan' && job.period) {
@@ -354,22 +354,46 @@
     lastProblems = problems;
   }
 
-  function schedule() {
+  // After the extension is reloaded or updated, this copy in an already-open tab can no
+  // longer reach its storage ("Extension context invalidated"). Stop it quietly instead of
+  // filling chrome://extensions with errors; the new copy runs once the tab is reloaded.
+  const alive = () => { try { return !!(chrome.runtime && chrome.runtime.id); } catch (e) { return false; } };
+  let stopped = false;
+  function shutDown() {
+    if (stopped) return;
+    stopped = true;
     clearTimeout(timer);
-    timer = setTimeout(() => refresh().catch((e) => console.warn('[Registration Helper]', e)), 700);
+    clearInterval(poll);
+    observer.disconnect();
+    if (panel && panel.host) panel.host.remove();
+  }
+  const report = (e) => {
+    if (!alive() || /context invalidated/i.test(String(e && e.message))) shutDown();
+    else console.warn('[Registration Helper]', e);
+  };
+
+  function schedule() {
+    if (stopped) return;
+    if (!alive()) { shutDown(); return; }
+    clearTimeout(timer);
+    timer = setTimeout(() => refresh().catch(report), 700);
   }
 
-  new MutationObserver((mutations) => {
+  const observer = new MutationObserver((mutations) => {
     if (panel && mutations.every((m) => m.target === panel.host)) return;
     schedule();
-  }).observe(document.body, { childList: true, subtree: true });
-
-  schedule();
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
 
   // A running job (looking up classes, saving schedules) must keep going even when the
   // page stops changing, so check on it every couple of seconds.
-  setInterval(async () => {
-    const job = await SRH.saver.load();
-    if (job && job.state === 'running') SRH.saver.run();
+  const poll = setInterval(async () => {
+    if (!alive()) { shutDown(); return; }
+    try {
+      const job = await SRH.saver.load();
+      if (job && job.state === 'running') SRH.saver.run().catch(report);
+    } catch (e) { report(e); }
   }, 2000);
+
+  schedule();
 })(globalThis);

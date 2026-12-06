@@ -5,6 +5,7 @@ window.SRH_DEMO_URL = 'https://www.myworkday.com/scu/d/demo.htmld';
 (function () {
   const memory = {};
   window.chrome = window.chrome || {};
+  window.chrome.runtime = { id: 'demo' }; // the extension checks it's still loaded
   window.chrome.storage = {
     local: {
       async get(key) {
