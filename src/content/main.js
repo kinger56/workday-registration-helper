@@ -168,7 +168,12 @@
     if (panel) return panel;
     // Redraw right after a click instead of waiting for the page to settle.
     const act = (fn) => async (...args) => {
-      await fn(...args);
+      try {
+        await fn(...args);
+      } catch (e) {
+        report(e);
+        return;
+      }
       clearTimeout(timer);
       await refresh().catch(report);
     };

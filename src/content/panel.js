@@ -1060,13 +1060,13 @@
         panel.style.setProperty('--h', `${ui.h}px`);
       }
     }
-    const saveUi = () => chrome.storage.local.set({ [UI_KEY]: ui });
+    const saveUi = () => { try { chrome.storage.local.set({ [UI_KEY]: ui }).catch(() => {}); } catch (e) { /* extension reloaded */ } };
     function setZoom(z) {
       ui.zoom = Math.round(clamp(z, 0.7, 1.6) * 10) / 10;
       apply();
       saveUi();
     }
-    chrome.storage.local.get(UI_KEY).then((d) => { if (d[UI_KEY]) { ui = { zoom: 1, ...d[UI_KEY] }; apply(); } });
+    chrome.storage.local.get(UI_KEY).then((d) => { if (d[UI_KEY]) { ui = { zoom: 1, ...d[UI_KEY] }; apply(); } }).catch(() => {});
     window.addEventListener('resize', () => apply());
 
     // Click toggles the panel. Dragging the header moves it: the open panel anywhere,

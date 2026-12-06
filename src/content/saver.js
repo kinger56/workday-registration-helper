@@ -53,8 +53,20 @@
     if (links.savedSchedules) defaultListUrl = location.origin + links.savedSchedules;
   }
 
+  // After the extension is reloaded, this copy in an open tab can't reach storage any more
+  // ("Extension context invalidated"). Then there's no job: reads give null, writes do
+  // nothing, and the run loop ends quietly. The new copy picks the job up after a page load.
+  const alive = () => { try { return !!(chrome.runtime && chrome.runtime.id); } catch (e) { return false; } };
+  const gone = (e) => !alive() || /context invalidated/i.test(String(e && e.message));
+
   async function load() {
-    return (await chrome.storage.local.get(KEY))[KEY] || null;
+    if (!alive()) return null;
+    try {
+      return (await chrome.storage.local.get(KEY))[KEY] || null;
+    } catch (e) {
+      if (gone(e)) return null;
+      throw e;
+    }
   }
 
   // Each start/resume gets a run id. A run that was stopped (or replaced) mustn't write
@@ -67,7 +79,13 @@
       const current = await load();
       if (!current || current.runId !== job.runId || current.state !== 'running') throw new Superseded();
     }
-    await chrome.storage.local.set({ [KEY]: job });
+    if (!alive()) throw new Superseded(); // ends the run loop quietly
+    try {
+      await chrome.storage.local.set({ [KEY]: job });
+    } catch (e) {
+      if (gone(e)) throw new Superseded();
+      throw e;
+    }
     onChange(job);
   }
 
@@ -519,7 +537,7 @@
         }
       }
     } catch (e) {
-      if (e instanceof Superseded) return; // stopped from the panel (maybe in another tab)
+      if (e instanceof Superseded || gone(e)) return; // stopped from the panel (maybe in another tab), or the extension was reloaded
       const job = await load();
       if (job && job.state === 'running') {
         job.state = 'stopped';
@@ -547,7 +565,7 @@
     await save(job, { force: true });
     const ready = createName ? ['catalog', 'catalogForm'] : ['planList', 'search'];
     if (url && !ready.includes(stage())) location.href = url;
-    else run();
+    else run().catch(() => {});
   }
 
   // Look up classes in the course search: codes like ["CSEN 11", "CSEN 11L"].
@@ -555,7 +573,7 @@
     const job = { kind: 'scan', period, items: codes, index: 0, results: [], state: 'running', level: level || null, url: url || null, startedAt: Date.now(), runId: newRunId() };
     await save(job, { force: true });
     if (url && !['catalog', 'catalogForm'].includes(stage())) location.href = url;
-    else run();
+    else run().catch(() => {});
   }
 
   // Carry on after a stop, from the class it stopped at.
@@ -568,7 +586,7 @@
       job.runId = newRunId();
       job.waitSig = null;
       await save(job, { force: true });
-      run();
+      run().catch(() => {});
     }
   }
 
