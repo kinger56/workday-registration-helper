@@ -80,6 +80,7 @@
     .map { position: relative; margin: 8px 0 10px; }
     .map-head { display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
     .map-head .map-open { margin-left: auto; font-size: 11px; padding: 1px 8px; }
+    .src { margin: 2px 0 8px; }
     .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 10px; color: #57606a; margin: 4px 0 2px; }
     .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 3px; vertical-align: -1px; border: 1px solid; }
     .map-area { position: relative; }
@@ -161,11 +162,10 @@
       color: #57606a; border-bottom: 2px solid transparent; }
     .tabs button.on { color: #9e1b32; border-bottom-color: #9e1b32; background: #fff; }
     .tabs .count { background: #cf222e; color: #fff; border-radius: 8px; padding: 0 5px; margin-left: 4px; font-size: 10px; }
-    .steps { display: flex; gap: 4px; margin-bottom: 10px; }
-    .steps button { flex: 1; font-size: 10px; padding: 4px 2px; line-height: 1.2; border-radius: 6px; color: #57606a; }
-    .steps button b { display: block; font-size: 13px; }
-    .steps button.on { background: #9e1b32; color: #fff; border-color: #9e1b32; }
-    .steps button.past { background: #dafbe1; color: #116329; border-color: #b4e5c0; }
+    .steps { display: flex; gap: 2px; margin-bottom: 12px; border-bottom: 1px solid #eaeef2; }
+    .steps button { flex: 1; font-size: 11px; padding: 4px 0 6px; border: 0; border-radius: 0; background: none; color: #8c959f; }
+    .steps button.on { color: #9e1b32; font-weight: 600; box-shadow: inset 0 -2px 0 #9e1b32; }
+    .steps button.past { color: #1f2328; }
     h2 { font-size: 14px; margin: 0 0 4px; }
     .lead { color: #1f2328; font-size: 12px; margin: 0 0 10px; }
     .nav { display: flex; justify-content: space-between; margin-top: 12px; }
@@ -174,13 +174,18 @@
     .card .line { align-items: center; }
     .grow { flex: 1; }
     .wish { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
-    .wish-row { display: flex; gap: 6px; align-items: flex-start; border: 1px solid #d0d7de; border-radius: 6px; padding: 5px 8px; }
+    .wish-row { display: flex; gap: 8px; align-items: baseline; padding: 6px 2px; border-bottom: 1px solid #eaeef2; }
+    .wish { gap: 0; }
+    .wish-row .wish-title { color: #57606a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .wish-total { margin-top: 2px; }
+    .wish-total .grow { text-align: right; }
+    .go { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 12px; text-align: center; }
     .wish-row.off { opacity: .6; }
     .wish-row code { font-weight: 700; }
     .wish-title { font-size: 12px; }
     .wish-row .x { border: 0; background: none; font-size: 16px; line-height: 1; padding: 0 4px; color: #57606a; }
     .wish-row .small, .note.small.warn { font-size: 11px; }
-    input.search { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 6px 8px; margin-top: 8px; border: 1px solid #d0d7de; border-radius: 6px; }
+    input.search { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 6px 8px; margin-top: 8px; border: 1px dashed #d0d7de; border-radius: 6px; }
     .results { display: flex; flex-direction: column; margin-top: 2px; }
     .result { text-align: left; border: 0; border-bottom: 1px solid #eaeef2; background: #fff; padding: 5px 6px; font-size: 12px; border-radius: 0; }
     .result:hover:not([disabled]) { background: #f6f8fa; }
@@ -591,7 +596,6 @@
   function majorBlock({ state, evaluation, programs, roadmap, takenFrom, onSelectProgram, onAddCredit, onRemoveCredit, onToggleMapDone }) {
     const top = h('div', { class: 'major' });
     const c = evaluation && evaluation.counts;
-    top.append(h('h2', null, 'Your major'));
     if (!programs.length) {
       top.append(h('p', { class: 'note' }, "This school's majors aren't added yet."));
       return top;
@@ -612,16 +616,12 @@
     }
 
     const prog = evaluation.program;
-    // Where "taken" comes from, in plain words.
-    top.append(h('p', { class: 'note small' },
-      takenFrom
-        ? `Your classes come from Workday\u2019s View My Courses (read ${ago(takenFrom)}), plus classes you mark as taken (click one on the map). `
-        : 'I don\u2019t know your classes yet. Click a class on the map to mark it taken, or open ', takenFrom ? '' : h('a', { href: savedSchedulesLink().replace('View%20My%20Saved%20Schedules', 'View%20My%20Courses') }, 'View My Courses'),
-      takenFrom ? 'Open it again after grades post to update. ' : ' once and I\u2019ll read them. ',
-      'Requirements from the ', h('a', { href: prog.source, target: '_blank', rel: 'noopener' }, `${prog.catalogYear} Bulletin`),
-      '. Not official: your Academic Progress page and advisor have the final say.'));
+    // Where "taken" comes from: one short line (the details are in the tooltip).
+    top.append(h('p', { class: 'meta src', title: 'Your classes come from Workday\u2019s View My Courses, plus classes you mark on the map. Requirements are from the Bulletin. Not official: your Academic Progress page and advisor have the final say.' },
+      takenFrom ? `From View My Courses, ${ago(takenFrom)}` : h('a', { href: savedSchedulesLink().replace('View%20My%20Saved%20Schedules', 'View%20My%20Courses') }, 'Open View My Courses to fill this in'),
+      ' \u00b7 ', h('a', { href: prog.source, target: '_blank', rel: 'noopener' }, `${prog.catalogYear} Bulletin`)));
     if (!prog.checked) {
-      top.append(h('p', { class: 'note warn' }, 'Not yet checked by a student in this major. Compare it with the Bulletin before relying on it.'));
+      top.append(h('p', { class: 'small issue' }, 'Not yet checked by a student in this major.'));
     }
     if (roadmap) {
       const edit = { credits: state.credits, onAddCredit, onRemoveCredit, onToggleMapDone };
@@ -632,7 +632,7 @@
     const wrap = h('details', { class: 'major' });
     wrap.open = majorOpen;
     wrap.addEventListener('toggle', () => { majorOpen = wrap.open; });
-    wrap.append(h('summary', null, `Requirement list: ${c.done} done, ${c.onTrack} on track, ${c.missing} still needed`));
+    wrap.append(h('summary', null, 'Requirement list'));
     top.append(wrap);
 
     for (const r of evaluation.requirements) {
@@ -665,15 +665,14 @@
 
   // ---- The major map: classes by year and quarter, arrows from prerequisites ----
   const MAP_STATUS = {
-    done: 'Done', 'in-progress': 'Taking now', registered: 'Registered', needed: 'Still needed', slot: 'Core or elective: click to mark it done',
+    done: 'Done', 'in-progress': 'Taking now', registered: 'Registered', needed: 'Needed', slot: 'Core or elective',
   };
   const YEAR_NAMES = ['First year', 'Second year', 'Third year', 'Fourth year'];
 
   // What a class's status is based on, for the click menu.
   const FROM = {
-    workday: 'From Workday\u2019s View My Courses.',
-    implied: 'Counted as done because you\u2019re taking a class that needs it.',
-    marked: 'You marked this as taken.',
+    workday: 'From View My Courses',
+    implied: 'Counted: you\u2019re in a class that needs it',
   };
 
   // The menu that opens when a class on the map is clicked: mark it taken, or undo that.
@@ -687,20 +686,19 @@
     if (n.course) {
       const codes = [n.course, ...n.alts];
       if (n.from === 'marked') {
-        line(FROM.marked, ' ', h('button', { onclick: () => edit.onRemoveCredit(n.as) }, 'Undo: not taken'));
+        line(h('button', { onclick: () => edit.onRemoveCredit(n.as) }, 'Mark not taken'));
       } else if (n.from) {
-        line(FROM[n.from]);
+        line(h('span', { class: 'meta' }, FROM[n.from]));
       } else {
-        line(h('span', { class: 'meta' }, 'Took it already (AP, transfer, or before you started)?'));
-        line(codes.map((c) => h('button', { class: c === n.course ? 'primary' : '', onclick: () => edit.onAddCredit(c) }, `I took ${c}`)));
+        line(h('button', { class: 'primary', onclick: () => edit.onAddCredit(n.course) }, 'Mark taken'));
+        if (n.alts.length) line(h('span', { class: 'meta' }, 'or took: '), n.alts.map((c) => h('button', { onclick: () => edit.onAddCredit(c) }, c)));
       }
     } else if (n.from === 'marked') {
-      line(FROM.marked, ' ', h('button', { onclick: () => edit.onToggleMapDone(n.key) }, 'Undo: not done'));
+      line(h('button', { onclick: () => edit.onToggleMapDone(n.key) }, 'Mark not done'));
     } else if (n.from) {
-      line(`Filled by ${n.as}. `, FROM[n.from]);
+      line(h('span', { class: 'meta' }, `Filled by ${n.as}`));
     } else {
       line(h('button', { class: 'primary', onclick: () => edit.onToggleMapDone(n.key) }, 'Mark done'));
-      line(h('span', { class: 'meta' }, 'Only changes this map, not your requirement list.'));
     }
     return menu;
   }
@@ -709,11 +707,10 @@
     const wrap = h('div', { class: `map${big ? ' big' : ''}` });
     const k = rm.counts;
     wrap.append(h('div', { class: 'map-head' },
-      h('strong', null, rm.estimated ? 'Your classes in order' : 'Your 4-year plan'),
-      h('span', { class: 'meta' }, ` ${k.done} done · ${k['in-progress'] + k.registered} taking or registered · ${k.needed} still needed`),
+      h('span', { class: 'meta' }, `${k.done + k['in-progress'] + k.registered} of ${k.done + k['in-progress'] + k.registered + k.needed} done or underway`),
       big ? '' : h('button', { class: 'map-open', title: 'Open the plan full size', onclick: () => openBigMap(rm, edit) }, 'Full size')));
-    wrap.append(h('div', { class: 'legend' }, ['done', 'in-progress', 'needed', 'slot'].map((st) =>
-      h('span', null, h('i', { class: `n-${st}` }), st === 'in-progress' ? 'Taking now or registered' : MAP_STATUS[st]))));
+    wrap.append(h('div', { class: 'legend' }, [['done', 'Done'], ['in-progress', 'Now'], ['needed', 'Needed']].map(([st, label]) =>
+      h('span', null, h('i', { class: `n-${st}` }), label))));
 
     const area = h('div', { class: 'map-area' });
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -771,12 +768,9 @@
       if (any.length) area.append(h('div', { class: 'anyq' }, h('span', { class: 'qname' }, 'Any quarter this year'), any.map(nodeEl)));
     }
     wrap.append(area);
-    if (rm.estimated) {
-      wrap.append(h('p', { class: 'note small' }, 'No sample plan from your department is added yet, so classes are placed by their prerequisites: each one comes after the classes it needs.'));
-    } else {
-      wrap.append(h('p', { class: 'note small' }, 'Layout from your department’s ', h('a', { href: rm.plan.source, target: '_blank', rel: 'noopener' }, 'sample 4-year plan'),
-        ` (updated ${rm.plan.updated}). Click a class to mark it taken and see its arrows (from each prerequisite to the class it unlocks). It’s a suggestion: you can be ahead or behind it.`));
-    }
+    wrap.append(h('p', { class: 'meta small' }, rm.estimated
+      ? 'Ordered by prerequisites (no department plan yet).'
+      : h('a', { href: rm.plan.source, target: '_blank', rel: 'noopener' }, 'Sample plan'), ' \u00b7 click a class'));
 
     // Draw the arrows once the boxes have a size, and again if the panel changes size.
     const paths = [];
@@ -917,7 +911,7 @@
 
   function prefsBlock(state, onSavePrefs, { title = 'Your preferences', lead = 'Backups are picked to fit these. Your year is used for class-standing prerequisites.', term, onSaved } = {}) {
     const p = state.prefs || {};
-    const wrap = h('div', null, h('h2', null, title), h('p', { class: 'lead' }, lead));
+    const wrap = h('div', null, h('h2', null, title), lead ? h('p', { class: 'lead' }, lead) : '');
 
     const select = (value, options) => {
       const el = h('select', null, options.map(([v, label]) => {
@@ -1000,8 +994,8 @@
 
   // ---- tabs and the four steps ----
   // "Fix" only appears after registering, for classes that didn't register.
-  const STEPS_BEFORE = [['you', 'You & quarter'], ['classes', 'Your classes'], ['options', 'Your 3 options'], ['week', 'Your week'], ['save', 'Save to Workday']];
-  const STEPS_AFTER = [['you', 'You & quarter'], ['classes', 'Your classes'], ['options', 'Your 3 options'], ['fix', 'Fix what didn\u2019t register'], ['week', 'Your week'], ['save', 'Save to Workday']];
+  const STEPS_BEFORE = [['you', 'Quarter'], ['classes', 'Classes'], ['options', 'Options'], ['week', 'Week'], ['save', 'Save']];
+  const STEPS_AFTER = [['you', 'Quarter'], ['classes', 'Classes'], ['options', 'Options'], ['fix', 'Fix'], ['week', 'Week'], ['save', 'Save']];
   let tab = 'major';
   let step = null; // a step id, or null = choose automatically
   let shownOption = 0; // which of the 3 options is on screen
@@ -1142,50 +1136,44 @@
     // ---- Step 2: the student's class list, with a search to add more ----
     let classSearch = ''; // what's typed in the search box (kept across redraws)
     const STATUS_NOTE = {
-      'not-offered': ['warn-text', 'Not offered this quarter (I searched)'],
-      'not-looked-up': ['meta', 'Sections not looked up yet'],
+      'not-offered': ['warn-text', 'Not offered this quarter'],
       blocked: ['warn-text', null],
     };
 
     function classesStep({ state, options: opt, term, evaluation }) {
       const short = term ? term.replace(/ Quarter$/, '') : 'this quarter';
-      const wrap = h('div', null, h('h2', null, `Your classes for ${short}`));
+      const wrap = h('div', null, h('h2', null, `Classes for ${short}`));
       if (!evaluation) {
         wrap.append(h('p', { class: 'note warn' }, 'Choose your major first, in the Major tab, so I can suggest classes.'));
       }
       if (!opt) return wrap;
       const cl = opt.classes;
-      wrap.append(h('p', { class: 'lead' }, evaluation
-        ? 'Suggested from what your major needs next, in your department\u2019s 4-year plan order. Remove any with \u00d7, and search to add others, like a Core class.'
-        : 'Search to add the classes you want.'));
 
       if (opt.registeredNow.length && !opt.replan) {
         const courses = [...new Set(opt.registeredNow.map((x) => x.course))];
-        wrap.append(h('p', { class: 'note small' }, `Already registered: ${courses.join(', ')}. These stay, and the rest is built around them.`));
+        wrap.append(h('p', { class: 'meta' }, `Registered: ${courses.join(', ')}`));
       }
 
       const list = h('div', { class: 'wish' });
       for (const c of cl.list) {
         const [cls, text] = STATUS_NOTE[c.status] || [];
-        list.append(h('div', { class: `wish-row${c.status === 'blocked' ? ' off' : ''}` },
-          h('div', { class: 'grow' },
-            h('div', null, h('code', null, c.course), ' ', h('span', { class: 'wish-title' }, c.title)),
-            h('div', { class: 'meta' }, `${c.units} unit${c.units === 1 ? '' : 's'} \u00b7 `, c.source === 'added' ? h('span', { class: 'tag' }, 'you added') : '',
-              c.source === 'added' && c.label === c.title ? '' : `${c.source === 'added' ? ' ' : ''}${c.label}`),
-            cls ? h('div', { class: `small ${cls}` }, c.status === 'blocked' ? `${c.reason}. I\u2019ll leave it out.` : text) : ''),
-          h('button', { class: 'x', title: 'Take it off my list', onclick: () => actions.onWishRemove(term, c.course) }, '\u00d7')));
+        list.append(h('div', { class: `wish-row${c.status === 'blocked' || c.status === 'not-offered' ? ' off' : ''}`, title: c.label },
+          h('code', null, c.course),
+          h('span', { class: 'wish-title grow' }, c.title, cls ? h('span', { class: `small ${cls}` }, ` \u00b7 ${c.status === 'blocked' ? c.reason : text}`) : ''),
+          h('span', { class: 'meta' }, String(c.units)),
+          h('button', { class: 'x', title: 'Remove', onclick: () => actions.onWishRemove(term, c.course) }, '\u00d7')));
       }
-      if (!cl.list.length) list.append(h('p', { class: 'note small' }, 'No classes yet. Search below to add some.'));
+      if (!cl.list.length) list.append(h('p', { class: 'meta' }, 'No classes yet.'));
       wrap.append(list);
 
       const goal = state.prefs && state.prefs.units;
-      wrap.append(h('div', { class: 'line' },
-        h('span', { class: `grow ${goal && cl.units > goal ? 'warn-text' : 'meta'}` }, `${cl.units} units${goal ? ` (your goal: ${goal})` : ''}`),
+      wrap.append(h('div', { class: 'line wish-total' },
         cl.removed.length || cl.list.some((c) => c.source === 'added')
-          ? h('button', { onclick: () => actions.onWishReset(term) }, 'Back to the suggestions') : ''));
+          ? h('a', { href: '#', class: 'meta', onclick: (e) => { e.preventDefault(); actions.onWishReset(term); } }, 'Reset') : h('span'),
+        h('span', { class: `grow ${goal && cl.units > goal ? 'warn-text' : 'meta'}` }, `${cl.units}${goal ? ` / ${goal}` : ''} units`)));
 
       // Search: "math 13", "MATH13" or words from the title.
-      const input = h('input', { class: 'search', placeholder: 'Add a class: e.g. math 13, ENGL 2A, ethics', value: classSearch, 'data-keep': 'class-search' });
+      const input = h('input', { class: 'search', placeholder: '+ Add a class (math 13, ethics…)', value: classSearch, 'data-keep': 'class-search' });
       const results = h('div', { class: 'results' });
       const onList = new Set(cl.list.map((c) => c.course));
       const all = courseData && courseData.courses ? Object.entries(courseData.courses) : [];
@@ -1208,9 +1196,9 @@
           const there = onList.has(code);
           return h('button', { class: 'result', disabled: there, onclick: () => add(code) },
             h('code', null, code), ' ', h('span', null, c.t || ''),
-            h('span', { class: 'meta' }, there ? ' \u00b7 on your list' : c.u ? ` \u00b7 ${c.u} units` : ''));
+            h('span', { class: 'meta' }, there ? ' \u2713' : ''));
         }));
-        if (input.value.trim().length >= 2 && !found.length) results.append(h('div', { class: 'meta' }, 'No class matches. Try the subject and number, like CSEN 12.'));
+        if (input.value.trim().length >= 2 && !found.length) results.append(h('div', { class: 'meta' }, 'No match'));
       };
       input.addEventListener('input', show);
       input.addEventListener('keydown', (e) => {
@@ -1225,16 +1213,11 @@
       // Next: look up sections for what hasn't been searched, then the options.
       const unsearched = cl.list.filter((c) => c.status === 'not-looked-up').length;
       const usable = cl.list.filter((c) => c.status === 'ok').length;
-      const next = h('div', { class: 'next' });
-      if (unsearched) {
-        next.append(h('button', { class: 'primary big', onclick: async () => { step = 'options'; await actions.onWishReady(term, true); actions.onFindClasses(); } },
-          `Look up sections and make my options`),
-        h('div', { class: 'meta' }, `Opens ${catalogName} and searches ${unsearched === 1 ? 'one class' : `your ${unsearched} classes`} (it only reads), then arranges them 3 ways.`));
-        if (usable) next.append(h('button', { onclick: () => { step = 'options'; actions.onWishReady(term, true); } }, `Make options from the ${usable} already looked up`));
-      } else {
-        next.append(h('button', { class: 'primary big', disabled: !usable, onclick: () => { step = 'options'; actions.onWishReady(term, true); } }, 'Make my 3 options'),
-          h('div', { class: 'meta' }, usable ? 'Open seats only, no overlaps, labs with their lectures.' : 'None of these classes are offered this quarter. Add others above.'));
-      }
+      const next = h('div', { class: 'go' }, h('button', {
+        class: 'primary big',
+        disabled: !unsearched && !usable,
+        onclick: async () => { step = 'options'; await actions.onWishReady(term, true); if (unsearched) actions.onFindClasses(); },
+      }, 'Make my options \u2192'));
       wrap.append(next);
       return wrap;
     }
@@ -1314,7 +1297,6 @@
       if (tab === 'major') {
         body.append(majorBlock({ state, evaluation, programs, roadmap, takenFrom, onSelectProgram, onAddCredit, onRemoveCredit, onToggleMapDone }));
         if (needed) body.append(needed);
-        else if (page.kind !== 'catalog') body.append(h('p', { class: 'note small' }, `Open ${catalogName} to see which classes there count toward your major.`));
       } else if (tab === 'settings') {
         body.append(prefsBlock(state, onSavePrefs, { term }));
         body.append(h('p', { class: 'note small' }, school && school.known
@@ -1327,28 +1309,22 @@
         body.append(h('div', { class: 'steps' }, steps.map(([id, label], i) => h('button', {
           class: i === at ? 'on' : i < at ? 'past' : '',
           onclick: () => go(() => { step = id; }),
-        }, h('b', null, String(i + 1)), label))));
-        if (term && current !== 'you') {
-          body.append(h('p', { class: 'note small' }, 'Planning ', h('strong', null, term), ' · ',
-            h('a', { href: '#', onclick: (e) => { e.preventDefault(); go(() => { step = 'you'; }); } }, 'change')));
-        }
+        }, label))));
         const nav = (back, next, nextLabel = 'Next') => h('div', { class: 'nav' },
           back ? h('button', { onclick: () => go(() => { step = ids[at - 1]; }) }, 'Back') : h('span'),
           next ? h('button', { class: 'primary', onclick: () => go(() => { step = ids[at + 1]; }) }, nextLabel) : h('span'));
 
         if (current === 'you') {
           body.append(prefsBlock(state, onSavePrefs, {
-            title: 'First, a few questions',
-            lead: 'Which quarter you\u2019re planning, and what you want. Everything after this is picked to fit.',
+            title: 'Which quarter?',
+            lead: null,
             term,
             onSaved: () => { step = 'classes'; },
           }));
         } else if (current === 'classes') {
           body.append(classesStep({ state, options, term, evaluation }));
-          body.append(nav(true, false));
         } else if (current === 'options') {
-          body.append(h('h2', null, `Your 3 options for ${term ? term.replace(/ Quarter$/, '') : 'this quarter'}`),
-            h('p', { class: 'lead' }, 'Your classes, arranged 3 ways. Open seats only, no overlaps, labs with their lectures.'));
+          body.append(h('h2', null, `Options for ${term ? term.replace(/ Quarter$/, '') : 'this quarter'}`));
           const scanning = job && job.kind === 'scan' && job.state === 'running';
           const progress = savingBlock();
           if (progress && job.kind === 'scan') body.append(progress);
@@ -1411,28 +1387,19 @@
               for (const r of sch.reasons) {
                 const secs = sch.sections.filter((x) => r.courses.includes(x.course.replace(/\s+/g, ' ')));
                 const shown = secs.length ? secs : sch.sections.filter((x) => r.courses.some((c) => x.course === c));
-                card.append(h('div', { class: 'pick' },
+                card.append(h('div', { class: 'pick', title: r.label + (r.check && r.check.state === 'check' ? ` \u00b7 ${r.check.reason}` : '') },
                   h('span', { class: 'dot', style: `background:${colorOf(shown.length ? shown[0].course : '')}` }),
-                  h('div', { class: 'grow' }, h('code', null, labelOf(shown)), h('div', { class: 'meta' }, r.label,
-                    r.check && r.check.state === 'check' ? h('span', { class: 'issue' }, ' (check prerequisite)') : ''))));
+                  h('code', { class: 'grow' }, labelOf(shown))));
               }
               if (sch.missing && sch.missing.length) {
-                card.append(h('p', { class: 'note small warn' }, `Couldn\u2019t fit: ${sch.missing.join(', ')} (full, or clashes with the rest).`));
+                card.append(h('p', { class: 'small warn-text' }, `Didn\u2019t fit: ${sch.missing.join(', ')}`));
               }
               body.append(card);
-              const goal = state.prefs && state.prefs.units;
-              if (goal && opt.schedules[0].units < goal) {
-                body.append(h('p', { class: 'note small' }, `These come to fewer than your ${goal} units. You can add a class (for example a Core class) in `,
-                  h('a', { href: '#', onclick: (e) => { e.preventDefault(); go(() => { step = 'classes'; }); } }, 'Your classes'), '.'));
-              }
               const n = opt.schedules.length;
-              body.append(h('div', { class: 'next' },
-                h('strong', null, 'What next?'),
-                h('button', { class: 'primary big', onclick: () => actions.onSaveOptions(opt.schedules, term) },
-                  n === 1 ? 'Save it to Workday' : `Save all ${n} to Workday`),
-                h('div', { class: 'meta' }, `Recommended. Makes ${n === 1 ? 'a saved schedule' : `${n} saved schedules`} in Workday, so if one fills up you can register from the next. Nothing gets registered.`),
-                h('button', { class: 'big', onclick: () => go(() => { step = 'classes'; }) }, 'Change my classes'),
-                h('div', { class: 'meta' }, 'Add or remove classes, and I\u2019ll make new options.')));
+              body.append(h('div', { class: 'go' },
+                h('button', { class: 'primary big', title: `Makes ${n === 1 ? 'a saved schedule' : `${n} saved schedules`} in Workday, so if one fills up you can register from the next. Nothing gets registered.`, onclick: () => actions.onSaveOptions(opt.schedules, term) },
+                  n === 1 ? 'Save to Workday' : `Save all ${n} to Workday`),
+                h('a', { href: '#', class: 'meta', onclick: (e) => { e.preventDefault(); go(() => { step = 'classes'; }); } }, '\u2190 Change classes')));
               more.append(h('div', { class: 'line' }, find, h('span', { class: 'meta' }, ' if seats changed.')));
               more.append(h('div', { class: 'line' },
                 h('button', { onclick: () => { step = 'week'; actions.onUseOption(sch.sections.map((x) => x.id)); } }, `Edit Option ${shownOption + 1} by hand`),
@@ -1451,7 +1418,7 @@
 
           // Or start from a saved schedule, or empty.
           const plans = Object.entries(state.plans).filter(([, p]) => !term || p.period === term).sort((a, b) => b[1].seenAt - a[1].seenAt);
-          const other = h('details', { class: 'hidden-list more' }, h('summary', null, options && options.schedules.length ? 'Start from a saved schedule you have instead' : 'Or start from one of your saved schedules, or empty'));
+          const other = h('details', { class: 'hidden-list more' }, h('summary', null, 'Use a saved schedule instead'));
           for (const [k, p] of plans) {
             const on = builder && builder.key === k;
             other.append(h('div', { class: `plan-row${on ? ' on' : ''}` },
@@ -1463,7 +1430,6 @@
             h('div', { class: 'grow' }, h('strong', null, 'Start empty'), h('div', { class: 'meta' }, 'Add classes yourself')),
             h('button', { onclick: () => { emptyChosen.add(`scratch|${term}`); step = 'week'; actions.onUseEmpty(); } }, 'Start empty')));
           body.append(other);
-          body.append(nav(true, false));
         } else if (current === 'fix') {
           body.append(h('h2', null, problems.length ? `${problems.length} class${problems.length === 1 ? '' : 'es'} didn’t register` : 'Everything registered'),
             h('p', { class: 'lead' }, 'Compared with View My Courses. Swap in a backup for anything that didn’t register.'));
@@ -1548,7 +1514,7 @@
             } else {
               const courseCount = new Set(builderSections.map((x) => x.course)).size;
               const period = builder ? builder.period : '';
-              body.append(h('p', { class: 'lead' }, 'Your new schedule only lives in this panel. Put it into a Workday saved schedule to register from it. I make the same clicks you would; nothing gets registered.'));
+
 
               // A brand-new saved schedule.
               if (newName == null) newName = plan ? `${plan.name} (new)` : `My ${period.replace(/ Quarter| Semester/, '')} schedule`;

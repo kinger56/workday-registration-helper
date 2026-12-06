@@ -85,7 +85,8 @@
       toFind,
       // Not searched yet: the classes on the list first, then the rest of what the major needs
       // (so a suggestion that isn't offered can be replaced by one that is).
-      toLookUp: [...new Set([...classes.withLabs, ...toFind])].filter((c) => !classes.looked.has(c)),
+      // A few backups only: each search takes a few seconds.
+      toLookUp: [...new Set([...classes.withLabs.filter((c) => !classes.looked.has(c)), ...toFind.filter((c) => !classes.looked.has(c) && !classes.withLabs.includes(c)).slice(0, 6)])],
       seenTerm: known.some((s) => s.period === term),
     };
   }
@@ -185,9 +186,9 @@
         const taken = takenCourses(state, state.replan && state.replan[term] ? term : null);
         const opt = planOptions(state, evaluateMajor(state, taken), taken);
         if (!opt) return;
-        const codes = all ? [...new Set([...opt.classes.withLabs, ...opt.toFind])] : opt.toLookUp;
+        const codes = all ? opt.classes.withLabs : opt.toLookUp;
         if (!codes.length) return;
-        if (!(await panel.ask(`Look up ${codes.length} classes for ${term} in ${school.catalogReports[0] || 'the course search'}?\n\nYour list first, then the rest of what your major needs (so I can swap in another class if one isn't offered). I only read the results: nothing is changed in Workday.`, { yes: 'Look them up' }))) return;
+        if (!(await panel.ask(`Search ${school.catalogReports[0] || 'the course search'} for ${codes.length} classes? It only reads; nothing changes in Workday.`, { yes: 'Search' }))) return;
         if (root.SRH_DEMO_URL) {
           await panel.ask(`Demo: on Workday this opens ${school.catalogReports[0] || 'the course search'} for ${term} and searches:\n\n${codes.join(', ')}\n\nThe demo already has its classes, so the options below are built from those.`, { yes: 'OK', no: null });
           return;
