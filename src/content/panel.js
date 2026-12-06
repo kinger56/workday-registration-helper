@@ -173,6 +173,18 @@
     .card { border: 1px solid #d0d7de; border-radius: 6px; padding: 6px 8px; margin-top: 6px; background: #fff; }
     .card .line { align-items: center; }
     .grow { flex: 1; }
+    .wish { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+    .wish-row { display: flex; gap: 6px; align-items: flex-start; border: 1px solid #d0d7de; border-radius: 6px; padding: 5px 8px; }
+    .wish-row.off { opacity: .6; }
+    .wish-row code { font-weight: 700; }
+    .wish-title { font-size: 12px; }
+    .wish-row .x { border: 0; background: none; font-size: 16px; line-height: 1; padding: 0 4px; color: #57606a; }
+    .wish-row .small, .note.small.warn { font-size: 11px; }
+    input.search { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 6px 8px; margin-top: 8px; border: 1px solid #d0d7de; border-radius: 6px; }
+    .results { display: flex; flex-direction: column; margin-top: 2px; }
+    .result { text-align: left; border: 0; border-bottom: 1px solid #eaeef2; background: #fff; padding: 5px 6px; font-size: 12px; border-radius: 0; }
+    .result:hover:not([disabled]) { background: #f6f8fa; }
+    .result[disabled] { opacity: .5; }
     .tag { font-size: 10px; background: #ddf4ff; color: #0969da; border-radius: 4px; padding: 0 4px; white-space: nowrap; }
     .plan-row { display: flex; align-items: center; gap: 8px; border: 1px solid #d0d7de; border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
     .plan-row.on, .card.on { border-color: #9e1b32; background: #fff5f6; }
@@ -206,7 +218,8 @@
     for (const [k, v] of Object.entries(attrs || {})) {
       if (k === 'class') el.className = v;
       else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-      else el.setAttribute(k, v);
+      else if (v === false || v == null) continue; // disabled: false means not disabled
+      else el.setAttribute(k, v === true ? '' : v);
     }
     for (const c of children.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : String(c));
     return el;
@@ -947,7 +960,7 @@
       h('span', null, 'Earliest class'), earliest,
       h('span', null, 'Done by'), latest,
       h('span', null, 'Days off'), h('div', { class: 'days' }, dayBoxes),
-      h('button', { class: onSaved ? 'save primary' : 'save', onclick: save }, onSaved ? 'Show my options' : 'Save')
+      h('button', { class: onSaved ? 'save primary' : 'save', onclick: save }, onSaved ? 'Next: your classes' : 'Save')
     ));
     if (prefsSaved) wrap.append(h('p', { class: 'good' }, `Saved. ${prefsSummary(state.prefs).replace('Your preferences: ', '')}`));
     wrap.append(h('p', { class: 'note small' }, "Backups outside your times or days are left out unless nothing else fits."));
@@ -987,8 +1000,8 @@
 
   // ---- tabs and the four steps ----
   // "Fix" only appears after registering, for classes that didn't register.
-  const STEPS_BEFORE = [['you', 'You & quarter'], ['options', 'Your 3 options'], ['week', 'Your week'], ['save', 'Save to Workday']];
-  const STEPS_AFTER = [['you', 'You & quarter'], ['options', 'Your 3 options'], ['fix', 'Fix what didn\u2019t register'], ['week', 'Your week'], ['save', 'Save to Workday']];
+  const STEPS_BEFORE = [['you', 'You & quarter'], ['classes', 'Your classes'], ['options', 'Your 3 options'], ['week', 'Your week'], ['save', 'Save to Workday']];
+  const STEPS_AFTER = [['you', 'You & quarter'], ['classes', 'Your classes'], ['options', 'Your 3 options'], ['fix', 'Fix what didn\u2019t register'], ['week', 'Your week'], ['save', 'Save to Workday']];
   let tab = 'major';
   let step = null; // a step id, or null = choose automatically
   let shownOption = 0; // which of the 3 options is on screen
@@ -1000,9 +1013,9 @@
   // Workday pages that are part of saving (the course search alone isn't: you may be browsing).
   const SAVING_STAGES = ['search', 'choose', 'saved', 'form', 'create', 'section'];
 
-  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onReplan, onUseOption, onFindClasses, onSaveOptions, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onToggleMapDone, onClear }) {
+  function create({ school, programs = [], courseData = null, onSavePrefs, onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onReplan, onUseOption, onFindClasses, onSaveOptions, onWishAdd, onWishRemove, onWishReset, onWishReady, onSelectPlan, onSelectProgram, onAddCredit, onRemoveCredit, onToggleMapDone, onClear }) {
     if (school && school.catalogReports.length) catalogName = school.catalogReports[0];
-    actions = { onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onReplan, onUseOption, onFindClasses, onSaveOptions };
+    actions = { onBuilderAdd, onBuilderRemove, onBuilderReset, onSaveToWorkday, onStopSaving, onDismissSaving, onResumeSaving, onSetTerm, onUseEmpty, onReplan, onUseOption, onFindClasses, onSaveOptions, onWishAdd, onWishRemove, onWishReset, onWishReady };
     const host = document.createElement('srh-panel');
     const shadow = host.attachShadow({ mode: 'open' });
     shadowRoot = shadow;
@@ -1126,6 +1139,106 @@
     let last = null; // the last render's arguments, to redraw when a tab or step changes
     const go = (change) => { change(); if (last) render(last); };
 
+    // ---- Step 2: the student's class list, with a search to add more ----
+    let classSearch = ''; // what's typed in the search box (kept across redraws)
+    const STATUS_NOTE = {
+      'not-offered': ['warn-text', 'Not offered this quarter (I searched)'],
+      'not-looked-up': ['meta', 'Sections not looked up yet'],
+      blocked: ['warn-text', null],
+    };
+
+    function classesStep({ state, options: opt, term, evaluation }) {
+      const short = term ? term.replace(/ Quarter$/, '') : 'this quarter';
+      const wrap = h('div', null, h('h2', null, `Your classes for ${short}`));
+      if (!evaluation) {
+        wrap.append(h('p', { class: 'note warn' }, 'Choose your major first, in the Major tab, so I can suggest classes.'));
+      }
+      if (!opt) return wrap;
+      const cl = opt.classes;
+      wrap.append(h('p', { class: 'lead' }, evaluation
+        ? 'Suggested from what your major needs next, in your department\u2019s 4-year plan order. Remove any with \u00d7, and search to add others, like a Core class.'
+        : 'Search to add the classes you want.'));
+
+      if (opt.registeredNow.length && !opt.replan) {
+        const courses = [...new Set(opt.registeredNow.map((x) => x.course))];
+        wrap.append(h('p', { class: 'note small' }, `Already registered: ${courses.join(', ')}. These stay, and the rest is built around them.`));
+      }
+
+      const list = h('div', { class: 'wish' });
+      for (const c of cl.list) {
+        const [cls, text] = STATUS_NOTE[c.status] || [];
+        list.append(h('div', { class: `wish-row${c.status === 'blocked' ? ' off' : ''}` },
+          h('div', { class: 'grow' },
+            h('div', null, h('code', null, c.course), ' ', h('span', { class: 'wish-title' }, c.title)),
+            h('div', { class: 'meta' }, `${c.units} unit${c.units === 1 ? '' : 's'} \u00b7 `, c.source === 'added' ? h('span', { class: 'tag' }, 'you added') : '',
+              c.source === 'added' && c.label === c.title ? '' : `${c.source === 'added' ? ' ' : ''}${c.label}`),
+            cls ? h('div', { class: `small ${cls}` }, c.status === 'blocked' ? `${c.reason}. I\u2019ll leave it out.` : text) : ''),
+          h('button', { class: 'x', title: 'Take it off my list', onclick: () => actions.onWishRemove(term, c.course) }, '\u00d7')));
+      }
+      if (!cl.list.length) list.append(h('p', { class: 'note small' }, 'No classes yet. Search below to add some.'));
+      wrap.append(list);
+
+      const goal = state.prefs && state.prefs.units;
+      wrap.append(h('div', { class: 'line' },
+        h('span', { class: `grow ${goal && cl.units > goal ? 'warn-text' : 'meta'}` }, `${cl.units} units${goal ? ` (your goal: ${goal})` : ''}`),
+        cl.removed.length || cl.list.some((c) => c.source === 'added')
+          ? h('button', { onclick: () => actions.onWishReset(term) }, 'Back to the suggestions') : ''));
+
+      // Search: "math 13", "MATH13" or words from the title.
+      const input = h('input', { class: 'search', placeholder: 'Add a class: e.g. math 13, ENGL 2A, ethics', value: classSearch, 'data-keep': 'class-search' });
+      const results = h('div', { class: 'results' });
+      const onList = new Set(cl.list.map((c) => c.course));
+      const all = courseData && courseData.courses ? Object.entries(courseData.courses) : [];
+      const find = (q) => {
+        const raw = q.trim().toUpperCase();
+        if (raw.length < 2) return [];
+        const compact = raw.replace(/\s+/g, '');
+        const byCode = all.filter(([code]) => code.replace(/\s+/g, '').startsWith(compact));
+        const words = raw.split(/\s+/).filter((w) => w.length > 2);
+        const byTitle = words.length ? all.filter(([code, c]) => !byCode.some(([x]) => x === code) && c.t && words.every((w) => c.t.toUpperCase().includes(w))) : [];
+        const num = (code) => parseInt(code.replace(/^\D+/, ''), 10) || 0;
+        byCode.sort((a, b) => a[0].split(' ')[0].localeCompare(b[0].split(' ')[0]) || num(a[0]) - num(b[0]) || a[0].localeCompare(b[0]));
+        return [...byCode, ...byTitle].slice(0, 8);
+      };
+      const add = (code) => { classSearch = ''; actions.onWishAdd(term, code); };
+      const show = () => {
+        classSearch = input.value;
+        const found = find(input.value);
+        results.replaceChildren(...found.map(([code, c]) => {
+          const there = onList.has(code);
+          return h('button', { class: 'result', disabled: there, onclick: () => add(code) },
+            h('code', null, code), ' ', h('span', null, c.t || ''),
+            h('span', { class: 'meta' }, there ? ' \u00b7 on your list' : c.u ? ` \u00b7 ${c.u} units` : ''));
+        }));
+        if (input.value.trim().length >= 2 && !found.length) results.append(h('div', { class: 'meta' }, 'No class matches. Try the subject and number, like CSEN 12.'));
+      };
+      input.addEventListener('input', show);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const first = find(input.value).find(([code]) => !onList.has(code));
+          if (first) add(first[0]);
+        }
+      });
+      wrap.append(input, results);
+      if (classSearch) show();
+
+      // Next: look up sections for what hasn't been searched, then the options.
+      const unsearched = cl.list.filter((c) => c.status === 'not-looked-up').length;
+      const usable = cl.list.filter((c) => c.status === 'ok').length;
+      const next = h('div', { class: 'next' });
+      if (unsearched) {
+        next.append(h('button', { class: 'primary big', onclick: async () => { step = 'options'; await actions.onWishReady(term, true); actions.onFindClasses(); } },
+          `Look up sections and make my options`),
+        h('div', { class: 'meta' }, `Opens ${catalogName} and searches ${unsearched === 1 ? 'one class' : `your ${unsearched} classes`} (it only reads), then arranges them 3 ways.`));
+        if (usable) next.append(h('button', { onclick: () => { step = 'options'; actions.onWishReady(term, true); } }, `Make options from the ${usable} already looked up`));
+      } else {
+        next.append(h('button', { class: 'primary big', disabled: !usable, onclick: () => { step = 'options'; actions.onWishReady(term, true); } }, 'Make my 3 options'),
+          h('div', { class: 'meta' }, usable ? 'Open seats only, no overlaps, labs with their lectures.' : 'None of these classes are offered this quarter. Add others above.'));
+      }
+      wrap.append(next);
+      return wrap;
+    }
+
     function render(args) {
       last = args;
       const { state, page, results, evaluation, eligible, builder, options, saving, roadmap = null } = args;
@@ -1164,7 +1277,8 @@
       const term = builder ? builder.period : state.term || null;
       const auto = SAVING_STAGES.includes(savingContext.stage) || (job && job.state === 'running' && job.kind !== 'scan') ? 'save'
         : !state.prefs || !term ? 'you'
-          : (job && job.kind === 'scan' && job.state === 'running') || !builder || (!builder.sectionIds.length && !builder.edited && !emptyChosen.has(builder.key)) ? 'options'
+          : (job && job.kind === 'scan' && job.state === 'running') ? 'options'
+          : !builder || (!builder.sectionIds.length && !builder.edited && !emptyChosen.has(builder.key)) ? (options && options.classes && !options.classes.ready ? 'classes' : 'options')
             : after && problems.length ? 'fix' : 'week';
       const current = step && ids.includes(step) ? step : auto;
       const at = ids.indexOf(current);
@@ -1175,6 +1289,8 @@
       shownStep = scrollKey;
       // Workday redraws often, and each redraw redraws the panel: keep open sections open.
       const openLists = new Set([...body.querySelectorAll('details[open] > summary')].map((x) => x.textContent));
+      const focused = shadow.activeElement && shadow.activeElement.dataset ? shadow.activeElement : null;
+      const keepFocus = focused && focused.dataset.keep ? { key: focused.dataset.keep, start: focused.selectionStart, end: focused.selectionEnd } : null;
       body.replaceChildren();
       const tabButton = (id, label, count) => h('button', { class: tab === id ? 'on' : '', onclick: () => go(() => { tab = id; }) },
         label, count ? h('span', { class: 'count' }, count) : '');
@@ -1225,11 +1341,14 @@
             title: 'First, a few questions',
             lead: 'Which quarter you\u2019re planning, and what you want. Everything after this is picked to fit.',
             term,
-            onSaved: () => { step = 'options'; },
+            onSaved: () => { step = 'classes'; },
           }));
+        } else if (current === 'classes') {
+          body.append(classesStep({ state, options, term, evaluation }));
+          body.append(nav(true, false));
         } else if (current === 'options') {
           body.append(h('h2', null, `Your 3 options for ${term ? term.replace(/ Quarter$/, '') : 'this quarter'}`),
-            h('p', { class: 'lead' }, 'From what your major still needs and your answers. Open seats only, no overlaps, labs with their lectures.'));
+            h('p', { class: 'lead' }, 'Your classes, arranged 3 ways. Open seats only, no overlaps, labs with their lectures.'));
           const scanning = job && job.kind === 'scan' && job.state === 'running';
           const progress = savingBlock();
           if (progress && job.kind === 'scan') body.append(progress);
@@ -1243,8 +1362,9 @@
           }
           const opt = options;
           if (evaluation && opt && !scanning) {
-            const find = h('button', { class: opt.schedules.length ? '' : 'primary big', onclick: () => actions.onFindClasses() },
-              opt.schedules.length ? `Look up classes again (${opt.toFind.length})` : `Find my classes for ${term.replace(/ Quarter$/, '')}`);
+            const find = opt.schedules.length
+              ? h('button', { onclick: () => actions.onFindClasses({ all: true }) }, 'Look up seats again')
+              : h('button', { class: 'primary big', onclick: () => actions.onFindClasses() }, `Look up sections for ${term.replace(/ Quarter$/, '')}`);
             const lookedUp = job && job.kind === 'scan' && job.state === 'done' && job.period === term;
             const short = term.replace(/ Quarter$/, '');
             const unitsBy = new Map(); // a course's lecture and lab can both list its units
@@ -1264,10 +1384,14 @@
               body.append(h('p', { class: 'note warn' }, `I looked up ${job.items.length} classes, but none of them have open sections that fit your answers in ${term}. Try a different earliest class or days off in step 1.`));
             }
             if (!opt.schedules.length && !(opt.registeredNow.length && !opt.replan)) {
-              body.append(h('p', { class: 'note' }, opt.toFind.length
-                ? `I need to see which sections of your ${opt.toFind.length} next classes are offered in ${term}. This opens ${catalogName} and searches each one (it only reads).`
-                : 'Your major has nothing left I can schedule automatically. Use a saved schedule below.'));
-              if (opt.toFind.length) body.append(find);
+              const looking = opt.classes.list.filter((c) => c.status === 'not-looked-up').length;
+              body.append(h('p', { class: 'note' }, !opt.classes.list.length
+                ? 'Your class list is empty. Add classes in step 2.'
+                : looking
+                  ? `I need to see which sections of your classes are offered in ${term}. This opens ${catalogName} and searches each one (it only reads).`
+                  : 'None of your classes have open sections that fit. Change your list in step 2.'));
+              if (looking) body.append(find);
+              body.append(h('button', { onclick: () => go(() => { step = 'classes'; }) }, 'Change my classes'));
             }
             // One option at a time, picked with Option 1 | 2 | 3, so the choice and the
             // buttons stay on screen instead of three tall calendars.
@@ -1292,10 +1416,14 @@
                   h('div', { class: 'grow' }, h('code', null, labelOf(shown)), h('div', { class: 'meta' }, r.label,
                     r.check && r.check.state === 'check' ? h('span', { class: 'issue' }, ' (check prerequisite)') : ''))));
               }
+              if (sch.missing && sch.missing.length) {
+                card.append(h('p', { class: 'note small warn' }, `Couldn\u2019t fit: ${sch.missing.join(', ')} (full, or clashes with the rest).`));
+              }
               body.append(card);
               const goal = state.prefs && state.prefs.units;
               if (goal && opt.schedules[0].units < goal) {
-                body.append(h('p', { class: 'note small' }, `These come to fewer than your ${goal} units: not enough of the classes you need fit. You can add a class (for example a Core class) in the next step.`));
+                body.append(h('p', { class: 'note small' }, `These come to fewer than your ${goal} units. You can add a class (for example a Core class) in `,
+                  h('a', { href: '#', onclick: (e) => { e.preventDefault(); go(() => { step = 'classes'; }); } }, 'Your classes'), '.'));
               }
               const n = opt.schedules.length;
               body.append(h('div', { class: 'next' },
@@ -1303,9 +1431,12 @@
                 h('button', { class: 'primary big', onclick: () => actions.onSaveOptions(opt.schedules, term) },
                   n === 1 ? 'Save it to Workday' : `Save all ${n} to Workday`),
                 h('div', { class: 'meta' }, `Recommended. Makes ${n === 1 ? 'a saved schedule' : `${n} saved schedules`} in Workday, so if one fills up you can register from the next. Nothing gets registered.`),
-                h('button', { class: 'big', onclick: () => { step = 'week'; actions.onUseOption(sch.sections.map((x) => x.id)); } }, `Change Option ${shownOption + 1} first`),
-                h('div', { class: 'meta' }, 'Swap or add classes, then save just this one.')));
-              more.append(h('div', { class: 'line' }, find, h('span', { class: 'meta' }, ' if seats or classes changed.')));
+                h('button', { class: 'big', onclick: () => go(() => { step = 'classes'; }) }, 'Change my classes'),
+                h('div', { class: 'meta' }, 'Add or remove classes, and I\u2019ll make new options.')));
+              more.append(h('div', { class: 'line' }, find, h('span', { class: 'meta' }, ' if seats changed.')));
+              more.append(h('div', { class: 'line' },
+                h('button', { onclick: () => { step = 'week'; actions.onUseOption(sch.sections.map((x) => x.id)); } }, `Edit Option ${shownOption + 1} by hand`),
+                h('span', { class: 'meta' }, ' swap sections, then save just this one.')));
             }
             const notFound = [...new Map(opt.notOffered.map((n) => [n.course, n])).values()];
             if (notFound.length) {
@@ -1467,6 +1598,14 @@
         if (summary && openLists.has(summary.textContent)) d.open = true;
       }
       body.scrollTop = keepScroll;
+      if (keepFocus) {
+        const el = body.querySelector(`[data-keep="${keepFocus.key}"]`);
+        if (el) {
+          el.focus();
+          try { el.setSelectionRange(keepFocus.start, keepFocus.end); } catch (e) { /* not a text box */ }
+          el.dispatchEvent(new Event('input'));
+        }
+      }
     }
 
     // A question inside the panel (pages can't rely on the browser's own pop-ups).

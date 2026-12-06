@@ -74,12 +74,66 @@
     // After the major's classes: Core-tagged classes seen for that quarter.
     const extras = [...new Map(known.filter((s) => s.period === term && s.tags && s.tags.length)
       .map((s) => [s.course, { course: s.course, label: s.tags[0].split('::').pop().trim() }])).values()];
-    const plan = SRH.buildSchedules({ evaluation, taken, known, term, data: courseData, prefs: state.prefs, year: state.prefs.year, fixed, extras });
+    const classes = classList(state, evaluation, taken, term, fixed);
+    const wanted = classes.list.filter((c) => c.status !== 'blocked').map((c) => c.course);
+    const plan = wanted.length
+      ? SRH.buildSchedules({ evaluation, taken, known, term, data: courseData, prefs: state.prefs, year: state.prefs.year, fixed, extras, wanted })
+      : { schedules: [], notOffered: [], blocked: [] };
+    const toFind = [...new Set([...SRH.coursesToFind({ evaluation, taken, term, data: courseData, year: state.prefs.year }), ...classes.withLabs])];
     return {
-      term, ...plan, replan, registeredNow,
-      toFind: SRH.coursesToFind({ evaluation, taken, term, data: courseData, year: state.prefs.year }),
+      term, ...plan, replan, registeredNow, classes,
+      toFind,
+      // Not searched yet: the classes on the list first, then the rest of what the major needs
+      // (so a suggestion that isn't offered can be replaced by one that is).
+      toLookUp: [...new Set([...classes.withLabs, ...toFind])].filter((c) => !classes.looked.has(c)),
       seenTerm: known.some((s) => s.period === term),
     };
+  }
+
+  const keyOf = (code) => {
+    const p = SRH.courseParts(code);
+    return p ? `${p.subject} ${p.number}${p.suffix}` : String(code);
+  };
+
+  // The student's class list for a quarter: suggestions from the major (in the order of the
+  // sample 4-year plan) up to the units goal, minus the ones they removed, plus the ones
+  // they added. Each: { course, title, label, units, source: 'suggested' | 'added', status, reason }.
+  //   status: ok | not-offered (searched, no sections) | not-looked-up | blocked
+  function classList(state, evaluation, taken, term, fixed) {
+    const wish = (state.wish || {})[term] || { add: [], remove: [], ready: false };
+    const looked = new Set(((state.lookedUp || {})[term] || []).map(keyOf));
+    const offered = new Set(Object.values(state.sections).filter((s) => s.period === term).map((s) => keyOf(s.course)));
+    const program = currentProgram(state);
+    const planOrder = program ? SRH.planOrderOf((SRH.fourYearPlans || {})[program.id]) : null;
+    const year = state.prefs.year;
+    const unitsOf = (c) => {
+      const info = courseData && courseData.courses ? courseData.courses[c] : null;
+      return [c, ...((info && info.co) || []).map(keyOf)].reduce((n, x) => n + (SRH.catalogUnits(courseData, x) || 0), 0) || 4;
+    };
+    const fixedCourses = new Set(fixed.map((s) => keyOf(s.course)));
+    const fixedUnits = [...fixedCourses].reduce((n, c) => n + (SRH.catalogUnits(courseData, c) || 0), 0);
+    const added = wish.add.filter((c) => !fixedCourses.has(c));
+    const addedUnits = added.reduce((n, c) => n + unitsOf(c), 0);
+    const notOffered = (c) => looked.has(c) && !offered.has(c);
+    const suggested = SRH.suggestCourses({
+      evaluation, taken, term, data: courseData, year, planOrder,
+      goal: (state.prefs.units || 16) - fixedUnits - addedUnits,
+      skip: (c) => wish.remove.includes(c) || added.includes(c) || fixedCourses.has(c) || notOffered(c),
+    });
+    const info = (c) => (courseData && courseData.courses ? courseData.courses[c] : null) || {};
+    const entry = (course, source, label) => {
+      const check = SRH.checkCourse(course, { data: courseData, taken, period: term, year });
+      const status = check.state === 'blocked' ? 'blocked'
+        : offered.has(course) ? 'ok' : looked.has(course) ? 'not-offered' : 'not-looked-up';
+      return { course, title: info(course).t || '', label, units: unitsOf(course), source, status, reason: check.state === 'taken' ? check.reason : check.reason };
+    };
+    const list = [
+      ...suggested.map((x) => entry(x.course, 'suggested', x.label)),
+      ...added.map((c) => entry(c, 'added', SRH.labelFor(c, evaluation, courseData))),
+    ];
+    // Labs and other corequisites are looked up and scheduled with their class.
+    const withLabs = [...new Set(list.flatMap((x) => [x.course, ...(info(x.course).co || []).map(keyOf)]))];
+    return { list, withLabs, looked, ready: !!wish.ready, units: list.reduce((n, x) => n + x.units, 0) + fixedUnits, fixedUnits, removed: wish.remove };
   }
 
   function analyze(state, evaluation, eligible, builder) {
@@ -119,14 +173,21 @@
       onUseEmpty: act(() => SRH.store.useEmpty()),
       onReplan: act((term, on) => SRH.store.setReplan(term, on)),
       onUseOption: act((ids) => SRH.store.builderSet(ids)),
+      onWishAdd: act((term, code) => SRH.store.wishAdd(term, code)),
+      onWishRemove: act((term, code) => SRH.store.wishRemove(term, code)),
+      onWishReset: act((term) => SRH.store.wishReset(term)),
+      onWishReady: act((term, ready) => SRH.store.wishReady(term, ready)),
       // Look up the classes the major needs next in the course search.
-      onFindClasses: async () => {
+      // all: search everything again (seats change), else only what hasn't been searched.
+      onFindClasses: async ({ all = false } = {}) => {
         const state = await SRH.store.load();
         const term = SRH.store.currentTerm(state);
         const taken = takenCourses(state, state.replan && state.replan[term] ? term : null);
-        const codes = SRH.coursesToFind({ evaluation: evaluateMajor(state, taken), taken, term, data: courseData, year: state.prefs && state.prefs.year });
+        const opt = planOptions(state, evaluateMajor(state, taken), taken);
+        if (!opt) return;
+        const codes = all ? [...new Set([...opt.classes.withLabs, ...opt.toFind])] : opt.toLookUp;
         if (!codes.length) return;
-        if (!(await panel.ask(`Look up ${codes.length} classes for ${term} in ${school.catalogReports[0] || 'the course search'}?\n\nI'll search each one and read the results. Nothing is changed in Workday.`, { yes: 'Look them up' }))) return;
+        if (!(await panel.ask(`Look up ${codes.length} classes for ${term} in ${school.catalogReports[0] || 'the course search'}?\n\nYour list first, then the rest of what your major needs (so I can swap in another class if one isn't offered). I only read the results: nothing is changed in Workday.`, { yes: 'Look them up' }))) return;
         if (root.SRH_DEMO_URL) {
           await panel.ask(`Demo: on Workday this opens ${school.catalogReports[0] || 'the course search'} for ${term} and searches:\n\n${codes.join(', ')}\n\nThe demo already has its classes, so the options below are built from those.`, { yes: 'OK', no: null });
           return;
@@ -258,6 +319,12 @@
     // Creating a saved schedule passes through the course search and a section's page too.
     if (job && job.state === 'running') SRH.saver.run();
     let state = page.sections.length ? await SRH.store.record(page) : await SRH.store.load();
+    // Remember which classes a lookup has searched so far (a later job replaces this one).
+    if (job && job.kind === 'scan' && job.period) {
+      const searched = job.items.slice(0, job.state === 'done' ? job.items.length : job.index);
+      const have = new Set((state.lookedUp || {})[job.period] || []);
+      if (searched.some((c) => !have.has(c))) state = await SRH.store.addLookedUp(job.period, searched);
+    }
 
     // Workday names the student's major ("... Major (BS)") on My Courses and saved schedules.
     if (page.kind !== 'catalog') {

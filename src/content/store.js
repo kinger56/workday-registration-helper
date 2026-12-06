@@ -19,8 +19,11 @@
     //   It starts as a copy of the saved schedule and changes as backups are swapped in.
     //   "scratch|<term>" is one started empty for a quarter.
     // mapDone: Core and elective spots on the major map the student marked as done.
+    // wish: the student's class list for each quarter, as changes to the suggestions:
+    //   { add: [codes], remove: [codes], ready: true once they've gone on to the options }.
+    // lookedUp: courses searched in the course search, by quarter.
     // term: the quarter being planned, e.g. "Spring 2027 Quarter".
-    return { sections: {}, plans: {}, registered: {}, activePlan: null, program: null, detectedProgram: null, credits: [], mapDone: [], prefs: null, builders: {}, term: null };
+    return { sections: {}, plans: {}, registered: {}, activePlan: null, program: null, detectedProgram: null, credits: [], mapDone: [], wish: {}, lookedUp: {}, prefs: null, builders: {}, term: null };
   }
 
   async function load() {
@@ -122,6 +125,26 @@
   const toggleMapDone = (key) => update((s) => {
     s.mapDone = s.mapDone.includes(key) ? s.mapDone.filter((k) => k !== key) : [...s.mapDone, key];
   });
+  const wishOf = (s, term) => {
+    s.wish = s.wish || {};
+    return (s.wish[term] = s.wish[term] || { add: [], remove: [], ready: false });
+  };
+  const wishAdd = (term, code) => update((s) => {
+    const w = wishOf(s, term);
+    w.remove = w.remove.filter((c) => c !== code);
+    if (!w.add.includes(code)) w.add.push(code);
+  });
+  const wishRemove = (term, code) => update((s) => {
+    const w = wishOf(s, term);
+    if (w.add.includes(code)) w.add = w.add.filter((c) => c !== code);
+    else if (!w.remove.includes(code)) w.remove.push(code);
+  });
+  const wishReset = (term) => update((s) => { delete (s.wish || {})[term]; });
+  const wishReady = (term, ready = true) => update((s) => { wishOf(s, term).ready = ready; });
+  const addLookedUp = (term, codes) => update((s) => {
+    s.lookedUp = s.lookedUp || {};
+    s.lookedUp[term] = [...new Set([...(s.lookedUp[term] || []), ...codes])];
+  });
   const setPrefs = (prefs) => update((s) => { s.prefs = prefs; });
 
   // Swapping a backup in replaces that course's sections in the new schedule. Sections
@@ -180,5 +203,5 @@
     return empty();
   }
 
-  root.SRH = Object.assign(root.SRH || {}, { store: { useSchool, load, record, setActivePlan, setProgram, setDetectedProgram, addCredit, removeCredit, toggleMapDone, setPrefs, builderAdd, builderRemove, builderReset, currentBuilder, currentTerm, setTerm, useEmpty, builderSet, setReplan, clear } });
+  root.SRH = Object.assign(root.SRH || {}, { store: { useSchool, load, record, setActivePlan, setProgram, setDetectedProgram, addCredit, removeCredit, toggleMapDone, wishAdd, wishRemove, wishReset, wishReady, addLookedUp, setPrefs, builderAdd, builderRemove, builderReset, currentBuilder, currentTerm, setTerm, useEmpty, builderSet, setReplan, clear } });
 })(globalThis);

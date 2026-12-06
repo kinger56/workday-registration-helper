@@ -98,3 +98,36 @@ test('classes to look up are the next ones needed, with their labs', () => {
   assert.ok(!codes.includes('MATH 12'));
   assert.ok(!codes.includes('CSEN 12'), 'needs CSEN 11 first');
 });
+
+test('suggestions follow the 4-year plan up to the units goal, and skip what is removed', () => {
+  const plans = require('../src/data/scu-four-year-plans.js');
+  const planOrder = P.planOrderOf(plans[cse.id]);
+  const mine = R.takenFromSections([], ['CSEN 10', 'MATH 11', 'MATH 12', 'CHEM 11'], NOW);
+  const ev = R.evaluateProgram(cse, mine);
+  const s = P.suggestCourses({ evaluation: ev, taken: mine, term: TERM, data, year: 'first-year', goal: 16, planOrder, now: NOW });
+  const codes = s.map((x) => x.course);
+  // CSEN 11 (first-year Winter in the plan) comes before ECEN 21 (second-year Fall).
+  assert.ok(codes.includes('CSEN 11'));
+  assert.ok(!codes.includes('ECEN 21'));
+  assert.ok(!codes.includes('CSEN 12'), 'needs CSEN 11 first');
+  assert.ok(s.reduce((n, x) => n + x.units, 0) <= 16);
+  const without = P.suggestCourses({ evaluation: ev, taken: mine, term: TERM, data, year: 'first-year', goal: 16, planOrder, skip: (c) => c === 'CSEN 11', now: NOW });
+  assert.ok(!without.map((x) => x.course).includes('CSEN 11'));
+});
+
+test('a class list of my own: only those classes, and the ones that did not fit are named', () => {
+  const extra = section('RSOC 9-1', 'Lecture', 'M W F | 9:15 AM - 10:20 AM'); // clashes with CSEN 11-1 and MATH 13-2
+  const { schedules, blocked } = P.buildSchedules({
+    evaluation, taken, known: known.concat(extra), term: TERM, data, prefs: { units: 12 }, year: 'first-year', now: NOW,
+    wanted: ['CSEN 11', 'RSOC 9', 'MATH 13', 'PHYS 31', 'CSEN 12'],
+  });
+  assert.ok(schedules.length >= 1);
+  for (const s of schedules) {
+    assert.ok(s.courses.every((c) => ['CSEN 11', 'CSEN 11L', 'RSOC 9', 'MATH 13', 'PHYS 31'].includes(c)));
+    // Chosen classes can go over the units goal (12 here).
+    for (const m of s.missing) assert.ok(!s.courses.includes(m));
+  }
+  assert.ok(schedules[0].courses.includes('RSOC 9'));
+  assert.ok(schedules[0].units > 12);
+  assert.ok(blocked.some((b) => b.course === 'CSEN 12'), 'prerequisite still checked');
+});
