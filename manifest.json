@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Registration Helper for Workday",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Finds open sections that fit your schedule when a Workday class is closed or doesn't register. Your data stays on your computer.",
   "permissions": [
     "storage"
