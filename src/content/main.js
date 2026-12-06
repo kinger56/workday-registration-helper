@@ -142,7 +142,7 @@
 
   function analyze(state, evaluation, eligible, builder) {
     if (!builder || !builder.sectionIds.length) return null;
-    const known = Object.values(state.sections);
+    const known = Object.values(state.sections).filter(Boolean);
     const reg = state.registered[builder.period];
     return SRH.analyzePlan({
       plan: builder.sectionIds.map((id) => state.sections[id]).filter(Boolean),
@@ -151,7 +151,15 @@
       prefs: state.prefs,
       eligible,
       alternatives: evaluation
-        ? (args) => SRH.findRequirementAlternatives({ ...args, evaluation, known })
+        // A failure here only loses the "same requirement" backups, never the panel.
+        ? (args) => {
+          try {
+            return SRH.findRequirementAlternatives({ ...(args || {}), evaluation, known });
+          } catch (e) {
+            console.warn('[Registration Helper] backups for the same requirement', e && e.stack ? e.stack : e);
+            return [];
+          }
+        }
         : null,
     });
   }
@@ -264,6 +272,10 @@
         const skipped = [...new Set(all.filter((x) => enrolled.has(x.course)).map((x) => x.course))];
         const skipNote = skipped.length ? `\n\nLeft out, because you're already enrolled and Workday won't add them: ${skipped.join(', ')}.` : '';
         if (!sections.length) {
+          await panel.ask(skipped.length ? `You're already enrolled in ${skipped.join(', ')}, so there's nothing to add.` : 'There are no classes to add.', { yes: 'OK', no: null });
+          return;
+        }
+        if (!sections.length) {
           await panel.ask(`Nothing to save: you're already enrolled in ${skipped.join(', ')}.`, { yes: 'OK', no: null });
           return;
         }
@@ -369,7 +381,7 @@
   }
   const report = (e) => {
     if (!alive() || /context invalidated/i.test(String(e && e.message))) shutDown();
-    else console.warn('[Registration Helper]', e);
+    else console.warn('[Registration Helper]', e && e.stack ? e.stack : e);
   };
 
   function schedule() {

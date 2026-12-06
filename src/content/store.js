@@ -39,6 +39,8 @@
       }
     }
     delete state.builder; // replaced by builders (v0.3 development builds)
+    // Drop any empty section entries (a bad save would break the backups search).
+    for (const [id, sec] of Object.entries(state.sections)) if (!sec || typeof sec !== 'object') delete state.sections[id];
     return state;
   }
 

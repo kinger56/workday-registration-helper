@@ -202,8 +202,8 @@
     const reqs = substituteSpecs(evaluation, course);
     if (!reqs.length) return [];
     const groups = new Map();
-    for (const s of known) {
-      if (s.period !== period || s.course === course || (exclude && exclude.has(s.course))) continue;
+    for (const s of known || []) {
+      if (!s || s.period !== period || s.course === course || (exclude && exclude.has(s.course))) continue;
       const hit = reqs.find((r) => r.specs.some((spec) => specMatches(spec, s.course)));
       if (!hit) continue;
       const req = hit.req;
